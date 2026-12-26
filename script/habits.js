@@ -1,12 +1,20 @@
+import { getThemeColor } from "./theme.js";
+
 export const HABITS_KEY = "habits_tracker_data";
 const HABITS_COLLAPSED_KEY = "habits_tracker_collapsed";
 const MIN_DATE = new Date(2025, 0, 1);
 
 const defaultHabits = [
-  { id: 1, name: "Спорт", color: "#54acfa" },
-  { id: 2, name: "Чтение", color: "#4ade80" },
-  { id: 3, name: "Код", color: "#f472b6" },
+  { id: 1, name: "Спорт" },
+  { id: 2, name: "Чтение" },
+  { id: 3, name: "Код" },
 ];
+const habitColorRoles = new Map([[2, "success"], [3, "pink"]]);
+
+function habitColor(habit, resolveRole = (role) => `var(--theme-${role})`) {
+  const color = habit.color;
+  return /^#[\da-f]{6}$/i.test(color) ? color : resolveRole(habitColorRoles.get(habit.id) || "accent");
+}
 
 let habitsDraft = null;
 
@@ -60,7 +68,7 @@ function renderHabitsEditorModal(modal) {
         .map(
           (habit) => `
         <div class="habits-editor__row" data-habit-id="${habit.id}">
-          <input type="color" value="${habit.color}" class="habits-editor__color" data-field="color" aria-label="Цвет привычки">
+          <input type="color" value="${habitColor(habit, getThemeColor)}" class="habits-editor__color" data-field="color" aria-label="Цвет привычки">
           <input type="text" value="${habit.name}" class="habits-editor__input" data-field="name" placeholder="Название привычки">
           <button class="habits-editor__delete" data-action="delete-habit" data-habit-id="${habit.id}" aria-label="Удалить привычку">×</button>
         </div>
@@ -108,7 +116,6 @@ function openHabitsEditorModal() {
 
     if (!overviewOpen && !habitDetailsOpen) {
       document.body.style.overflow = "";
-      document.body.classList.remove("modal-open");
     }
     document.removeEventListener("keydown", escHandler);
   };
@@ -152,7 +159,7 @@ function openHabitsEditorModal() {
 
     if (action === "add-habit") {
       const newId = Math.max(0, ...habitsDraft.map((h) => h.id)) + 1;
-      habitsDraft.push({ id: newId, name: "Новая", color: "#54acfa" });
+      habitsDraft.push({ id: newId, name: "Новая" });
       renderHabitsEditorModal(modal);
       return;
     }
@@ -170,7 +177,7 @@ function openHabitsEditorModal() {
         .map((habit) => ({
           id: habit.id,
           name: String(habit.name || "").trim() || "Новая",
-          color: habit.color || "#54acfa"
+          color: habit.color || ""
         }))
         .filter((habit) => habit.name);
       saveData(data);
@@ -245,15 +252,8 @@ function getCurrentWeekRange() {
 function getVisibleCompactDays(containerWidth) {
   const safeWidth = Number(containerWidth) || 360;
   const horizontalChrome = 58;
-  const cellStep = 24;
+  const cellStep = 20;
   return Math.max(7, Math.min(42, Math.floor((safeWidth - horizontalChrome) / cellStep)));
-}
-
-function hexToRgb(hex) {
-  const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-  return result
-    ? `${parseInt(result[1], 16)}, ${parseInt(result[2], 16)}, ${parseInt(result[3], 16)}`
-    : "255, 255, 255";
 }
 
 function calculateStreak(habitId, data) {
@@ -320,16 +320,15 @@ function renderExpandedGrid(data, weeks, today) {
         .map((habit) => {
           const streak = calculateStreak(habit.id, data);
           return `
-          <div class="habits__block" data-habit-id="${habit.id}">
+          <div class="habits__block" data-habit-id="${habit.id}" style="--habit-color: ${habitColor(habit)}">
             <div class="habits__block-header">
-              <span class="habits__block-name" style="color: ${habit.color}">${habit.name}</span>
+              <span class="habits__block-name">${habit.name}</span>
               <span class="habits__streak ${streak.current > 0 ? "habits__streak--active" : ""}">
                 <span class="habits__streak-icon">🔥</span>
                 <span class="habits__streak-count">${streak.current}</span>/<span class="habits__streak-max">${streak.max}</span>
               </span>
               <button class="habits__check ${data.checked[`${habit.id}_${today}`] ? "habits__check--done" : ""}"
                       data-habit-id="${habit.id}" data-date="${today}"
-                      style="--habit-color: ${habit.color}; --rgb: ${hexToRgb(habit.color)}"
                       title="Отметить сегодня">
                 ✓
               </button>
@@ -349,7 +348,6 @@ function renderExpandedGrid(data, weeks, today) {
                         const isFuture = dateStr > today;
                         return `
                         <div class="habits__cell ${isChecked ? "habits__cell--checked" : ""} ${isFuture ? "habits__cell--future" : ""}"
-                             style="--habit-color: ${habit.color}; --rgb: ${hexToRgb(habit.color)}"
                              data-habit-id="${habit.id}"
                              data-date="${dateStr}">
                         </div>
@@ -385,9 +383,9 @@ function renderCompactList(data, today, visibleDaysCount) {
           const isTodayChecked = Boolean(data.checked[`${habit.id}_${today}`]);
 
           return `
-            <article class="habits__item" data-habit-id="${habit.id}" role="listitem">
+            <article class="habits__item" data-habit-id="${habit.id}" role="listitem" style="--habit-color: ${habitColor(habit)}">
               <div class="habits__item-head">
-                <button class="habits__item-name" data-action="open-habit" data-habit-id="${habit.id}" style="--habit-color: ${habit.color}">
+                <button class="habits__item-name" data-action="open-habit" data-habit-id="${habit.id}">
                   ${habit.name}
                 </button>
                 <span class="habits__item-streak ${streak.current > 0 ? "habits__item-streak--active" : ""}">
@@ -396,7 +394,6 @@ function renderCompactList(data, today, visibleDaysCount) {
                 <button class="habits__check ${isTodayChecked ? "habits__check--done" : ""}"
                         data-habit-id="${habit.id}"
                         data-date="${today}"
-                        style="--habit-color: ${habit.color}; --rgb: ${hexToRgb(habit.color)}"
                         title="Отметить сегодня">
                   ✓
                 </button>
@@ -410,7 +407,6 @@ function renderCompactList(data, today, visibleDaysCount) {
                     const isCurrentWeek = dateStr >= currentWeek.start && dateStr <= currentWeek.end;
                     return `
                       <button class="habits__week-cell ${isChecked ? "habits__week-cell--checked" : ""} ${isFuture ? "habits__week-cell--future" : ""} ${isToday ? "habits__week-cell--today" : ""} ${isCurrentWeek ? "habits__week-cell--current-week" : ""}"
-                              style="--habit-color: ${habit.color}; --rgb: ${hexToRgb(habit.color)}"
                               data-habit-id="${habit.id}"
                               data-date="${dateStr}"
                               ${isFuture ? "disabled" : ""}
@@ -579,7 +575,6 @@ function openOverviewModal() {
 
   modal.classList.add("habits-overview-modal--open");
   document.body.style.overflow = "hidden";
-  document.body.classList.add("modal-open");
   renderOverviewModalContent();
 }
 
@@ -590,7 +585,6 @@ function closeOverviewModal() {
   modal.classList.remove("habits-overview-modal--open");
   if (document.getElementById("habits-modal")?.style.display === "flex") return;
   document.body.style.overflow = "";
-  document.body.classList.remove("modal-open");
 }
 
 let currentHabitId = null;
@@ -633,7 +627,7 @@ function renderModal() {
   const body = document.getElementById("habits-modal-body");
 
   title.textContent = habit.name;
-  title.style.color = habit.color;
+  title.style.color = habitColor(habit);
 
   const weeks = getWeeksForTimeline();
   const todayStr = getTodayStr();
@@ -737,7 +731,7 @@ function renderModal() {
                                  ${isChecked ? "habits__timeline-cell--checked" : ""} 
                                  ${isToday ? "habits__timeline-cell--today" : ""} 
                                  ${isFuture ? "habits__timeline-cell--future" : ""}"
-                            style="--habit-color: ${habit.color}">
+                            style="--habit-color: ${habitColor(habit)}">
                       </div>
                     `;
                     })
@@ -787,7 +781,7 @@ function renderModal() {
                           ${d.isChecked ? "habits__calendar-day--checked" : ""} 
                           ${d.isToday ? "habits__calendar-day--today" : ""}
                           ${d.isFuture || d.isBeforeMin ? "habits__calendar-day--disabled" : ""}"
-                   style="--habit-color: ${habit.color}"
+                   style="--habit-color: ${habitColor(habit)}"
                    data-date="${d.date}"
                    data-habit-id="${habit.id}">
                 ${d.day}
@@ -836,7 +830,6 @@ function renderModal() {
 
   modal.style.display = "flex";
   document.body.style.overflow = "hidden";
-  document.body.classList.add("modal-open");
 
   const timelineScroll = document.getElementById("habits-timeline-scroll");
   
@@ -896,7 +889,6 @@ function createModal() {
     modal.style.display = "none";
     if (!document.getElementById("habits-overview-modal")?.classList.contains("habits-overview-modal--open")) {
       document.body.style.overflow = "";
-      document.body.classList.remove("modal-open");
     }
   });
 
@@ -905,7 +897,6 @@ function createModal() {
       modal.style.display = "none";
       if (!document.getElementById("habits-overview-modal")?.classList.contains("habits-overview-modal--open")) {
         document.body.style.overflow = "";
-        document.body.classList.remove("modal-open");
       }
     }
   });

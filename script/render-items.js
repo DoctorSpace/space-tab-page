@@ -28,6 +28,7 @@ import {
   initBodyMetrics
 } from "./body-metrics.js";
 import { applyTaskBoardStateFromSync, getTaskBoardStateForSync } from "./task-status-data.js";
+import { getThemeColor, openThemeSettings } from "./theme.js";
 
 const app = document.getElementById("app");
 let currentMode = "default";
@@ -109,7 +110,7 @@ function saveCalendarEventsCache(events, selectedIds, selectedCalendars = []) {
     selectedCalendars: selectedCalendars.map((calendar) => ({
       id: calendar.id,
       summary: calendar.summary,
-      backgroundColor: calendar.backgroundColor || "#6aa9ff",
+      backgroundColor: calendar.backgroundColor,
       accessRole: calendar.accessRole || "reader",
       primary: Boolean(calendar.primary)
     })),
@@ -253,21 +254,13 @@ function formatRelativeEventLabel(event) {
   return diffDays === -1 ? "Вчера" : "Прошло";
 }
 
-function colorToRgbComponents(color) {
-  const value = String(color || "").trim();
-  const hex = value.startsWith("#") ? value.slice(1) : value;
-  if (!/^[0-9a-fA-F]{6}$/.test(hex)) return "106, 169, 255";
-
-  const red = Number.parseInt(hex.slice(0, 2), 16);
-  const green = Number.parseInt(hex.slice(2, 4), 16);
-  const blue = Number.parseInt(hex.slice(4, 6), 16);
-  return `${red}, ${green}, ${blue}`;
+function calendarColorStyle(color) {
+  return /^#[\da-f]{6}$/i.test(color) ? `--calendar-color: ${color};` : "";
 }
 
 function normalizeCalendarEvent(event, calendar) {
   const startValue = event.start?.dateTime || event.start?.date || "";
   const startDate = parseCalendarDate(startValue);
-  const calendarColor = calendar.backgroundColor || "#6aa9ff";
 
   return {
     id: `${calendar.id}:${event.id}`,
@@ -282,8 +275,7 @@ function normalizeCalendarEvent(event, calendar) {
     isAllDay: Boolean(event.start?.date && !event.start?.dateTime),
     calendarId: calendar.id,
     calendarName: calendar.summary,
-    calendarColor,
-    calendarColorRgb: colorToRgbComponents(calendarColor)
+    calendarColor: calendar.backgroundColor
   };
 }
 
@@ -376,7 +368,7 @@ function renderCalendarMenu() {
               return `
                 <label class="calendar-menu__option${checked ? " calendar-menu__option--active" : ""}">
                   <input class="calendar-menu__checkbox" type="checkbox" data-calendar-id="${escapeHtml(calendar.id)}" ${checked ? "checked" : ""}>
-                  <span class="calendar-menu__check" style="--calendar-color: ${escapeHtml(calendar.backgroundColor || "#6aa9ff")};"></span>
+                  <span class="calendar-menu__check" style="${calendarColorStyle(calendar.backgroundColor)}"></span>
                   <span class="calendar-menu__text-wrap">
                     <span class="calendar-menu__option-name">${escapeHtml(calendar.summary)}</span>
                     <span class="calendar-menu__option-meta">${calendar.primary ? "Основной календарь" : "Google Calendar"}</span>
@@ -415,7 +407,7 @@ function renderCalendarMenu() {
         ${events.slice(0, CALENDAR_EVENTS_LIMIT)
           .map(
             (event) => `
-              <article class="calendar-menu__event-card" style="--calendar-color: ${escapeHtml(event.calendarColor)}; --calendar-rgb: ${escapeHtml(event.calendarColorRgb)};" data-relative-label="${escapeHtml(event.relativeLabel)}">
+              <article class="calendar-menu__event-card" style="${calendarColorStyle(event.calendarColor)}" data-relative-label="${escapeHtml(event.relativeLabel)}">
                 <div class="calendar-menu__event-side">
                   <div class="calendar-menu__event-date">${escapeHtml(event.dateLabel)}</div>
                 </div>
@@ -423,7 +415,7 @@ function renderCalendarMenu() {
                   <div class="calendar-menu__event-title">${escapeHtml(event.title)}</div>
                   <div class="calendar-menu__event-meta">
                     <span>${escapeHtml(event.timeLabel)}</span>
-                    <span class="calendar-menu__event-chip" style="--calendar-color: ${escapeHtml(event.calendarColor)};">${escapeHtml(event.calendarName)}</span>
+                    <span class="calendar-menu__event-chip">${escapeHtml(event.calendarName)}</span>
                   </div>
                   ${event.location ? `<div class="calendar-menu__event-location">${escapeHtml(event.location)}</div>` : ""}
                 </div>
@@ -1440,8 +1432,10 @@ function createLinksNav() {
       if (!nextMode || nextMode === currentMode) return;
       currentMode = nextMode;
       editingItem = null;
-      updateModeTabsState();
-      renderCategories();
+      document.startViewTransition(() => {
+        updateModeTabsState();
+        renderCategories();
+      }).ready.catch(() => {});
       localStorage.setItem("linkMode", currentMode);
       window.dispatchEvent(new CustomEvent("space-tab:link-mode-changed", { detail: { mode: currentMode } }));
       return;
@@ -1494,7 +1488,7 @@ function createHeader() {
       <button class="header__calendar-toggle" id="calendar-menu-toggle" type="button" title="Google Календарь" aria-label="Google Календарь" hidden>Календарь</button>
       <button class="header__currency-toggle" id="currency-menu-toggle" type="button" title="Конвертер валют" aria-label="Конвертер валют">₽/$</button>
       <button class="header__blackout-btn" id="blackout-toggle-btn" type="button" title="Чёрный экран на весь монитор" aria-label="Чёрный экран"></button>
-      <button class="header__menu-toggle" id="drive-menu-toggle" title="Открыть меню синхронизации" aria-label="Открыть меню">
+      <button class="header__menu-toggle" id="drive-menu-toggle" type="button" aria-controls="drive-menu" aria-expanded="false" title="Меню" aria-label="Меню">
         <span></span><span></span><span></span>
       </button>
       <div class="currency-menu__overlay" id="currency-menu-overlay"></div>
@@ -1539,13 +1533,14 @@ function createHeader() {
         </div>
       </aside>
       <div class="drive-menu__overlay" id="drive-menu-overlay"></div>
-      <aside class="drive-menu" id="drive-menu" aria-label="Синхронизация Google Drive">
+      <aside class="drive-menu" id="drive-menu" aria-label="Меню" inert>
         <div class="drive-menu__head">Google Drive</div>
         <div class="drive-menu__actions">
           <button class="header__google-drive" id="google-drive-btn" title="Войти в Google и сохранить">Войти</button>
           <button class="header__google-drive-load" id="google-drive-load-btn" title="Загрузить из Google Drive" hidden>Загрузить</button>
           <button class="header__google-drive-logout" id="google-drive-logout-btn" title="Выйти из Google" hidden>Выйти</button>
         </div>
+        <button class="header__theme-btn" id="theme-settings-open" type="button" aria-haspopup="dialog">Цвета интерфейса</button>
       </aside>
     </div>
   `;
@@ -1586,6 +1581,8 @@ function createHeader() {
     menu?.classList.toggle("drive-menu--open", open);
     menuOverlay?.classList.toggle("drive-menu__overlay--open", open);
     menuToggle?.classList.toggle("header__menu-toggle--open", open);
+    menu?.toggleAttribute("inert", !open);
+    menuToggle?.setAttribute("aria-expanded", String(open));
   };
 
   const setCalendarMenuOpen = (open) => {
@@ -1622,6 +1619,11 @@ function createHeader() {
     setCalendarMenuOpen(false);
     currencyConverter.closeMenu();
     setDriveMenuOpen(!menu?.classList.contains("drive-menu--open"));
+  });
+  header.querySelector("#theme-settings-open")?.addEventListener("click", () => {
+    menuToggle?.focus();
+    setDriveMenuOpen(false);
+    openThemeSettings();
   });
   menuOverlay?.addEventListener("click", () => setDriveMenuOpen(false));
   calendarOverlay?.addEventListener("click", () => setCalendarMenuOpen(false));
@@ -1870,7 +1872,7 @@ function renderItemEditorDock() {
       <div class="item-editor-dock__preview-text" id="item-editor-preview-text">${item.name || "Новая ссылка"}</div>
       <div class="item-editor-dock__preview-color">
         <label class="item-editor__color-label item-editor__color-label--inline" title="Цвет обводки при наведении">
-          <input class="item-editor__color-input" data-field="borderColor" data-custom-value="${normalizeItemBorderColor(item.borderColor) ? "true" : "false"}" type="color" value="${normalizeItemBorderColor(item.borderColor) || "#83C6F9"}">
+          <input class="item-editor__color-input" data-field="borderColor" data-custom-value="${normalizeItemBorderColor(item.borderColor) ? "true" : "false"}" type="color" value="${normalizeItemBorderColor(item.borderColor) || getThemeColor("accent")}">
         </label>
         <button class="item-editor__btn item-editor__btn--ghost item-editor__btn--icon" type="button" data-action="reset-border-color" title="Сбросить цвет обводки" aria-label="Сбросить цвет обводки">↺</button>
       </div>
@@ -1932,7 +1934,7 @@ function refreshEditorDockPreview() {
   }
   if (previewText) previewText.textContent = name;
   if (previewWrap) {
-    previewWrap.style.setProperty("--item-border-color", borderColor || "rgba(180, 222, 255, 0.16)");
+    previewWrap.style.setProperty("--item-border-color", borderColor);
     previewWrap.classList.toggle("item-editor-dock__preview--custom-border", Boolean(borderColor));
   }
 
@@ -2370,7 +2372,7 @@ function attachAppEvents() {
     if (action === "reset-border-color") {
       const borderInput = dock.querySelector('[data-field="borderColor"]');
       if (borderInput) {
-        borderInput.value = "#83C6F9";
+        borderInput.value = getThemeColor("accent");
         borderInput.dataset.customValue = "false";
         refreshEditorDockPreview();
       }

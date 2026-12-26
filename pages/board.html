@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="../css/theme.css" />
     <link rel="stylesheet" href="../css/style.css" />
     <link rel="stylesheet" href="../css/habits.css" />
     <link rel="stylesheet" href="../css/body-metrics.css" />
@@ -22,6 +23,19 @@
     <div id="weather"></div>
     <div id="notes"></div>
     <div id="task-statuses"></div>
+    <dialog class="theme-settings" id="theme-settings" aria-labelledby="theme-settings-title">
+      <form>
+        <h2 id="theme-settings-title">Цвета интерфейса</h2>
+        <p>Изменения сразу видны на странице.</p>
+        <div class="theme-settings__presets" role="group" aria-label="Готовые палитры"></div>
+        <div class="theme-settings__colors"></div>
+        <div class="theme-settings__actions">
+          <button type="button" data-close-colors>Отмена</button>
+          <button type="submit">Сохранить</button>
+        </div>
+        <p id="theme-settings-error" role="status"></p>
+      </form>
+    </dialog>
     <script type="module" src="../script/render-items.js"></script>
     <script type="module" src="../script/weather.js"></script>
     <script type="module" src="../script/notes.js"></script>

@@ -1,26 +1,8 @@
 .header__sitting-btn {
-  width: 40px;
-  height: 40px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 auto;
-  border: 1px solid rgba(125, 211, 252, 0.24);
-  border-radius: 12px;
-  background: rgba(125, 211, 252, 0.1);
-  color: rgba(232, 247, 255, 0.95);
   cursor: pointer;
-  transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease;
-}
-
-.header__sitting-btn:hover,
-.header__sitting-btn--enabled {
-  border-color: rgba(125, 211, 252, 0.46);
-  background: rgba(125, 211, 252, 0.17);
-}
-
-.header__sitting-btn:hover {
-  transform: translateY(-1px);
 }
 
 .sitting-modal {
@@ -40,19 +22,20 @@
 .sitting-modal__overlay {
   position: absolute;
   inset: 0;
-  background: rgba(6, 12, 24, 0.72);
+  background: rgb(from var(--theme-background) r g b / 0.72);
   backdrop-filter: blur(8px);
 }
 
 .sitting-modal__content {
+  animation: modal-in 0.22s var(--ease-out);
   position: relative;
   width: min(480px, 100%);
-  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
   overflow-y: auto;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgb(from var(--theme-border) r g b / 0.12);
   border-radius: 24px;
-  background: linear-gradient(180deg, #121d30, #0c1423);
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
+  background: var(--theme-surface);
+  box-shadow: 0 24px 80px rgb(from var(--theme-shadow) r g b / 0.45);
 }
 
 .sitting-modal__header {
@@ -61,15 +44,13 @@
   justify-content: space-between;
   gap: 16px;
   padding: 24px 24px 16px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid rgb(from var(--theme-border) r g b / 0.08);
 }
 
 .sitting-modal__eyebrow {
   margin: 0 0 6px;
   font-size: 11px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: rgba(189, 213, 234, 0.6);
+  color: var(--theme-muted);
 }
 
 .sitting-modal__header h2 {
@@ -81,10 +62,10 @@
   width: 36px;
   height: 36px;
   flex: 0 0 auto;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgb(from var(--theme-border) r g b / 0.14);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff;
+  background: rgb(from var(--theme-border) r g b / 0.06);
+  color: var(--theme-text);
   font-size: 24px;
   cursor: pointer;
 }
@@ -112,7 +93,7 @@
 
 .sitting-modal__hint {
   margin: 5px 0 0;
-  color: rgba(208, 226, 241, 0.63);
+  color: var(--theme-muted);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -143,7 +124,7 @@
   width: 100%;
   height: 100%;
   border-radius: 20px;
-  background: rgba(255, 255, 255, 0.18);
+  background: rgb(from var(--theme-border) r g b / 0.18);
   pointer-events: none;
   transition: background 0.2s;
 }
@@ -156,12 +137,12 @@
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--theme-text);
   transition: transform 0.2s;
 }
 
 .sitting-modal__switch input:checked + span {
-  background: #328ab9;
+  background: color-mix(in srgb, var(--theme-accent) 76%, var(--theme-background));
 }
 
 .sitting-modal__switch input:checked + span::before {
@@ -170,17 +151,17 @@
 
 .sitting-modal__switch input:focus-visible + span,
 .sitting-modal__day input:focus-visible + span {
-  outline: 2px solid #7dd3fc;
+  outline: 2px solid var(--theme-accent);
   outline-offset: 3px;
 }
 
 .sitting-modal__field input {
   width: 110px;
   padding: 9px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
+  border: 1px solid rgb(from var(--theme-border) r g b / 0.18);
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.07);
-  color: #fff;
+  background: rgb(from var(--theme-border) r g b / 0.07);
+  color: var(--theme-text);
   font: inherit;
   font-size: 14px;
   color-scheme: dark;
@@ -235,30 +216,30 @@
 .sitting-modal__day span {
   display: block;
   padding: 9px 0;
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  border: 1px solid rgb(from var(--theme-border) r g b / 0.15);
   border-radius: 9px;
-  background: rgba(255, 255, 255, 0.06);
-  color: rgba(230, 241, 250, 0.72);
+  background: rgb(from var(--theme-border) r g b / 0.06);
+  color: rgb(from var(--theme-text) r g b / 0.72);
   text-align: center;
   font-size: 12px;
 }
 
 .sitting-modal__day input:checked + span {
-  border-color: rgba(125, 211, 252, 0.55);
-  background: rgba(125, 211, 252, 0.19);
-  color: #fff;
+  border-color: rgb(from var(--theme-accent) r g b / 0.55);
+  background: rgb(from var(--theme-accent) r g b / 0.19);
+  color: var(--theme-text);
 }
 
 .sitting-modal__error {
-  color: #ffaaa5;
+  color: var(--theme-danger);
   font-size: 13px;
 }
 
 .sitting-modal__preview {
   padding: 16px;
-  border: 1px solid rgba(125, 211, 252, 0.18);
+  border: 1px solid rgb(from var(--theme-accent) r g b / 0.18);
   border-radius: 14px;
-  background: rgba(125, 211, 252, 0.07);
+  background: rgb(from var(--theme-accent) r g b / 0.07);
 }
 
 .sitting-modal__preview strong {
@@ -267,7 +248,7 @@
 
 .sitting-modal__countdown {
   margin-top: 8px;
-  color: #a5ddfa;
+  color: var(--theme-accent);
   font-size: 17px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -283,23 +264,24 @@
 .sitting-modal__test {
   flex: 1 1 165px;
   padding: 12px 16px;
-  border: 1px solid rgba(125, 211, 252, 0.46);
+  border: 1px solid rgb(from var(--theme-accent) r g b / 0.46);
   border-radius: 11px;
-  background: rgba(125, 211, 252, 0.2);
-  color: #eefaff;
+  background: var(--theme-accent);
+  color: var(--theme-background);
+  color: contrast-color(var(--theme-accent));
   font: inherit;
   font-weight: 600;
   cursor: pointer;
 }
 
 .sitting-modal__test {
-  border-color: rgba(255, 255, 255, 0.18);
-  background: rgba(255, 255, 255, 0.07);
+  border-color: rgb(from var(--theme-border) r g b / 0.18);
+  background: rgb(from var(--theme-border) r g b / 0.07);
+  color: var(--theme-text);
 }
 
-.sitting-modal__save:hover,
 .sitting-modal__test:not(:disabled):hover {
-  background: rgba(125, 211, 252, 0.3);
+  background: rgb(from var(--theme-accent) r g b / 0.3);
 }
 
 .sitting-modal__test:disabled {
@@ -316,8 +298,8 @@
   justify-content: center;
   padding: 32px;
   overflow-y: auto;
-  background: radial-gradient(circle at 50% 35%, #193c58, #0b1527 65%, #070e1b);
-  color: #fff;
+  background: radial-gradient(circle at 50% 35%, var(--theme-raised), var(--theme-surface) 65%, var(--theme-background));
+  color: var(--theme-text);
   text-align: center;
 }
 
@@ -331,20 +313,18 @@
   width: 88px;
   height: 88px;
   margin: 0 auto 30px;
-  border: 1px solid rgba(125, 211, 252, 0.5);
+  border: 1px solid rgb(from var(--theme-accent) r g b / 0.5);
   border-radius: 50%;
-  background: rgba(125, 211, 252, 0.1);
-  color: #a5ddfa;
+  background: rgb(from var(--theme-accent) r g b / 0.1);
+  color: var(--theme-accent);
   font-size: 48px;
 }
 
 .sitting-break-screen__eyebrow {
   margin: 0 0 16px;
-  color: #a5ddfa;
+  color: var(--theme-accent);
   font-size: 13px;
   font-weight: 700;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
 }
 
 .sitting-break-screen h2 {
@@ -356,7 +336,7 @@
 .sitting-break-screen__content > p:not(.sitting-break-screen__eyebrow) {
   max-width: 560px;
   margin: 24px auto 36px;
-  color: rgba(232, 247, 255, 0.8);
+  color: rgb(from var(--theme-text) r g b / 0.8);
   font-size: clamp(16px, 2.3vw, 21px);
   line-height: 1.5;
 }
@@ -364,10 +344,10 @@
 .sitting-break-screen__continue {
   min-width: 200px;
   padding: 16px 30px;
-  border: 1px solid rgba(125, 211, 252, 0.6);
+  border: 1px solid rgb(from var(--theme-accent) r g b / 0.6);
   border-radius: 14px;
-  background: #7dd3fc;
-  color: #102133;
+  background: var(--theme-accent);
+  color: var(--theme-background);
   font: inherit;
   font-size: 17px;
   font-weight: 700;
@@ -376,20 +356,16 @@
 }
 
 .sitting-break-screen__continue:hover {
-  background: #b5e7ff;
+  background: var(--theme-text);
   transform: translateY(-2px);
 }
 
 .sitting-break-screen__continue:focus-visible {
-  outline: 3px solid #fff;
+  outline: 3px solid var(--theme-border);
   outline-offset: 4px;
 }
 
 @media (max-width: 720px) {
-  .header__sitting-btn {
-    order: -1;
-  }
-
   .sitting-modal__header,
   .sitting-modal__form {
     padding-left: 18px;

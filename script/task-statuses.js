@@ -15,6 +15,11 @@ import {
   publishTaskReminder,
   scheduleTaskReminderTest
 } from "./alerts.js";
+import { getThemeColor } from "./theme.js";
+
+const STATUS_COLOR_ROLES = new Map([
+  ["hold", "warning"], ["testing", "violet"], ["review", "success"], [DONE_STATUS_ID, "success"]
+]);
 
 const ICONS = [
   { id: "play", label: "В работе" },
@@ -174,20 +179,14 @@ function iconSvg(icon, size = 18) {
   return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[icon] || paths.clock}</svg>`;
 }
 
-function hexToRgba(hex, alpha) {
-  const value = String(hex || "#3ba7ff").replace("#", "");
-  const number = Number.parseInt(value, 16);
-  if (Number.isNaN(number)) return `rgba(59, 167, 255, ${alpha})`;
-  return `rgba(${(number >> 16) & 255}, ${(number >> 8) & 255}, ${number & 255}, ${alpha})`;
-}
-
 function statusStyle(status) {
-  return `--status-color:${status.color};--status-soft:${hexToRgba(status.color, 0.13)};--status-border:${hexToRgba(status.color, 0.38)}`;
+  const color = status.color || `var(--theme-${STATUS_COLOR_ROLES.get(status.id) || "accent"})`;
+  return `--status-color:${color};--status-soft:rgb(from ${color} r g b / 0.13);--status-border:rgb(from ${color} r g b / 0.38)`;
 }
 
 function taskMarkerStyle(task) {
-  const color = task.markerColor || "#75bdf0";
-  return `--task-marker-color:${color};--task-marker-soft:${hexToRgba(color, 0.11)};--task-marker-border:${hexToRgba(color, 0.42)}`;
+  const color = task.markerColor || "var(--theme-accent)";
+  return `--task-marker-color:${color};--task-marker-soft:rgb(from ${color} r g b / 0.11);--task-marker-border:rgb(from ${color} r g b / 0.42)`;
 }
 
 function renderTaskMarker(icon, size = 16) {
@@ -212,7 +211,7 @@ function updateTaskMarkerControls() {
     option.setAttribute("style", markerStyle);
   });
   const swatch = detail.querySelector(".task-detail__marker-color-swatch");
-  if (swatch) swatch.style.background = taskDraft.markerColor;
+  if (swatch) swatch.style.background = taskDraft.markerColor || "var(--theme-accent)";
 }
 
 function syncTrackerLink(task) {
@@ -824,7 +823,7 @@ function renderStatusEditor() {
                     </div>
                   </div>
                   <label class="task-board__field task-board__field--grow"><span>Название</span><input type="text" value="${escapeHtml(status.name)}" maxlength="60" data-status-field="name" data-status-id="${escapeHtml(status.id)}" ${status.id === DONE_STATUS_ID ? 'disabled title="Обязательный статус"' : ""}></label>
-                  <label class="task-status-edit__color" title="Цвет"><input type="color" value="${escapeHtml(status.color)}" data-status-field="color" data-status-id="${escapeHtml(status.id)}"><span style="background:${escapeHtml(status.color)}"></span></label>
+                  <label class="task-status-edit__color" title="Цвет"><input type="color" value="${status.color || getThemeColor(STATUS_COLOR_ROLES.get(status.id) || "accent")}" data-status-field="color" data-status-id="${escapeHtml(status.id)}"><span style="background:var(--status-color)"></span></label>
                   <button type="button" class="task-board__icon-btn task-board__icon-btn--danger" data-action="delete-status" data-status-id="${escapeHtml(status.id)}" title="${status.id === DONE_STATUS_ID ? "Обязательный статус" : "Удалить статус"}" ${status.id === DONE_STATUS_ID || board.statuses.length === 1 ? "disabled" : ""}>×</button>
                 </div>
                 <label class="task-board__field"><span>Описание статуса</span><input type="text" value="${escapeHtml(status.description)}" maxlength="300" placeholder="Например: ждём макет от дизайнера" data-status-field="description" data-status-id="${escapeHtml(status.id)}"></label>
@@ -960,8 +959,8 @@ function renderTaskDetail() {
               </div>
               <label class="task-detail__marker-color" title="Цвет обводки">
                 <span class="task-detail__marker-color-label">Цвет обводки</span>
-                <input type="color" value="${escapeHtml(taskDraft.markerColor)}" data-task-marker-color>
-                <span class="task-detail__marker-color-swatch" style="background:${escapeHtml(taskDraft.markerColor)}"></span>
+                <input type="color" value="${taskDraft.markerColor || getThemeColor("accent")}" data-task-marker-color>
+                <span class="task-detail__marker-color-swatch" style="background:${taskDraft.markerColor || "var(--theme-accent)"}"></span>
               </label>
             </div>
           </div>

@@ -37,8 +37,7 @@ export async function loadCalendarList(token) {
     summary: calendar.summary || "Без названия",
     description: calendar.description || "",
     primary: Boolean(calendar.primary),
-    backgroundColor: calendar.backgroundColor || "#6aa9ff",
-    foregroundColor: calendar.foregroundColor || "#ffffff",
+    backgroundColor: calendar.backgroundColor,
     accessRole: calendar.accessRole || "reader"
   }));
 }

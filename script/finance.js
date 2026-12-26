@@ -1,6 +1,9 @@
+import { getThemeColor } from "./theme.js";
+
 export const FINANCE_KEY = "space_tab_finance_data";
 
 const FINANCE_MIN_DATE = new Date(2022, 0, 1);
+const supportsContrastColor = CSS.supports("color", "contrast-color(white)");
 
 const defaultFinanceData = {
   accounts: [
@@ -8,7 +11,6 @@ const defaultFinanceData = {
       id: "account-main",
       name: "Основной счет",
       category: "Без категории",
-      color: "#7dd3fc",
       openingBalance: 0,
       archivedAt: ""
     }
@@ -44,12 +46,10 @@ function updateModalLock() {
 
   if (financeOpen || calendarOpen || commentOpen || confirmOpen) {
     document.body.style.overflow = "hidden";
-    document.body.classList.add("modal-open");
     return;
   }
 
   document.body.style.overflow = "";
-  document.body.classList.remove("modal-open");
 }
 
 function formatCurrency(value) {
@@ -601,38 +601,40 @@ function getCategoryMeta(category) {
       label: value,
       icon: "?",
       tone: "slate",
-      color: "#94A3B8"
+      colorRole: "muted"
     };
   }
   const presets = [
-    { match: ["банк", "т-банк", "сбер", "альфа", "втб"], icon: "B", tone: "sky", color: "#38bdf8" },
-    { match: ["маркет", "ozon", "wb", "вайлд", "market"], icon: "M", tone: "amber", color: "#f59e0b" },
-    { match: ["инвест"], icon: "I", tone: "emerald", color: "#34d399" },
-    { match: ["нал", "cash"], icon: "C", tone: "slate", color: "#94a3b8" },
-    { match: ["подуш", "копил"], icon: "S", tone: "violet", color: "#a78bfa" }
+    { match: ["банк", "т-банк", "сбер", "альфа", "втб"], icon: "B", tone: "sky", colorRole: "accent" },
+    { match: ["маркет", "ozon", "wb", "вайлд", "market"], icon: "M", tone: "amber", colorRole: "warning" },
+    { match: ["инвест"], icon: "I", tone: "emerald", colorRole: "success" },
+    { match: ["нал", "cash"], icon: "C", tone: "slate", colorRole: "muted" },
+    { match: ["подуш", "копил"], icon: "S", tone: "violet", colorRole: "violet" }
   ];
   const found = presets.find((item) => item.match.some((token) => normalized.includes(token)));
   return {
     label: value,
     icon: found?.icon || value.slice(0, 1).toUpperCase() || "?",
     tone: found?.tone || "sky",
-    color: found?.color || "#38bdf8"
+    colorRole: found?.colorRole || "accent"
   };
 }
 
 function getCategoryColor(data, category) {
   const key = String(category || "Без категории").trim() || "Без категории";
-  return data.categoryColors?.[key] || getCategoryMeta(key).color;
+  const color = data.categoryColors?.[key];
+  return typeof color === "string" ? color : `var(--theme-${getCategoryMeta(key).colorRole})`;
 }
 
 function getCategoryTextColor(color) {
+  if (supportsContrastColor) return `contrast-color(${color})`;
   const hex = String(color || "").replace("#", "");
-  if (!/^[0-9a-fA-F]{6}$/.test(hex)) return "#F8FBFF";
+  if (!/^[0-9a-fA-F]{6}$/.test(hex)) return "var(--theme-background)";
   const r = parseInt(hex.slice(0, 2), 16);
   const g = parseInt(hex.slice(2, 4), 16);
   const b = parseInt(hex.slice(4, 6), 16);
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return luminance > 0.62 ? "#0F172A" : "#F8FBFF";
+  return luminance > 0.62 ? "var(--theme-background)" : "var(--theme-text)";
 }
 
 function getCategoryList(data) {
@@ -759,8 +761,8 @@ function buildChartMarkup(series, data = loadFinanceData()) {
             <svg class="finance-chart__area" viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true">
               <defs>
                 <linearGradient id="finance-chart-gradient" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#8b5cf6" stop-opacity="0.34"></stop>
-                  <stop offset="100%" stop-color="#8b5cf6" stop-opacity="0.02"></stop>
+                  <stop offset="0%" stop-color="var(--theme-violet)" stop-opacity="0.34"></stop>
+                  <stop offset="100%" stop-color="var(--theme-violet)" stop-opacity="0.02"></stop>
                 </linearGradient>
               </defs>
               <path class="finance-chart__area-fill" d="${areaPath}"></path>
@@ -1058,7 +1060,7 @@ function buildAccountsMarkup(accountTotals) {
                   ${financeState.editMode ? `
                     <div class="finance-category-group__tools">
                       <span class="finance-category-group__drop-hint">Перетащить счет сюда</span>
-                      <label class="finance-category-group__color"><span>Цвет</span><input type="color" value="${categoryColor}" data-category="${escapeAttribute(categoryName)}" data-field="categoryColor" aria-label="Цвет категории"></label>
+                      <label class="finance-category-group__color"><span>Цвет</span><input type="color" value="${categoryColor.startsWith("#") ? categoryColor : getThemeColor(categoryMeta.colorRole)}" data-category="${escapeAttribute(categoryName)}" data-field="categoryColor" aria-label="Цвет категории"></label>
                     </div>
                   ` : ""}
                 </div>
@@ -1285,8 +1287,8 @@ function buildSalesMarkup(data) {
               (item) => `
                 <div class="finance-sheet__row finance-sheet__row--sales" data-sale-id="${item.id}">
                   <div><input type="text" value="${escapeAttribute(item.name)}" data-sale-id="${item.id}" data-field="saleName" aria-label="Название товара"></div>
-                  <div><input type="number" step="0.01" value="${item.price || ""}" data-sale-id="${item.id}" data-field="salePrice" aria-label="Цена"></div>
-                  <div><input type="number" step="0.01" value="${item.expectedPrice || ""}" data-sale-id="${item.id}" data-field="saleExpectedPrice" aria-label="Предположительная цена продажи"></div>
+                  <div data-label="Цена"><input type="number" step="0.01" value="${item.price || ""}" data-sale-id="${item.id}" data-field="salePrice" aria-label="Цена"></div>
+                  <div data-label="Предп. цена"><input type="number" step="0.01" value="${item.expectedPrice || ""}" data-sale-id="${item.id}" data-field="saleExpectedPrice" aria-label="Предположительная цена продажи"></div>
                   <div class="finance-sheet__actions"><button class="finance-action finance-action--danger" type="button" data-action="delete-sale-item" data-sale-id="${item.id}">Удалить</button></div>
                 </div>
               `
@@ -1294,8 +1296,8 @@ function buildSalesMarkup(data) {
             .join("")}
           <div class="finance-sheet__row finance-sheet__row--summary finance-sheet__row--sales">
             <div>Итог</div>
-            <div class="finance-sheet__summary-value">${formatCurrency(totalPrice)}</div>
-            <div class="finance-sheet__summary-value">${formatCurrency(totalExpectedPrice)}</div>
+            <div class="finance-sheet__summary-value" data-label="Цена">${formatCurrency(totalPrice)}</div>
+            <div class="finance-sheet__summary-value" data-label="Предп. цена">${formatCurrency(totalExpectedPrice)}</div>
             <div></div>
           </div>
         </div>
@@ -1615,7 +1617,7 @@ function buildChartsMarkup(data, series, accountTotals) {
           .map((option) => {
             const isAll = option === "all";
             const meta = isAll ? null : getCategoryMeta(option);
-            const categoryColor = isAll ? "#7DD3FC" : getCategoryColor(data, option);
+            const categoryColor = isAll ? "var(--theme-accent)" : getCategoryColor(data, option);
             const categoryTextColor = getCategoryTextColor(categoryColor);
             return `
               <button
@@ -1860,7 +1862,6 @@ async function handleFinanceModalClick(event) {
         id: `account-${Date.now()}`,
         name: `Счет ${data.accounts.length + 1}`,
         category: "Без категории",
-        color: ["#7dd3fc", "#86efac", "#f9a8d4", "#fdba74"][data.accounts.length % 4],
         openingBalance: 0
       })
     );
