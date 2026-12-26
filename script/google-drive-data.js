@@ -182,6 +182,26 @@ export async function loadBodyMetricsDataFromDrive(token) {
   return loadNamedDataFromDrive(token, BODY_METRICS_FILE_NAME);
 }
 
+export async function loadTonixFileFromDrive(token) {
+  // Tonix сам берёт самый старый файл, если их несколько
+  const params = new URLSearchParams({
+    q: "name='tonix.json' and mimeType='application/json' and 'me' in owners and trashed=false",
+    orderBy: "createdTime",
+    pageSize: "1",
+    fields: "files(id)"
+  });
+  const searchRes = await requestDrive(token, `https://www.googleapis.com/drive/v3/files?${params}`);
+  const fileId = (await searchRes.json()).files?.[0]?.id;
+  if (!fileId) return null;
+
+  const fileRes = await requestDrive(
+    token,
+    `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`,
+    { cache: "no-store" }
+  );
+  return fileRes.json();
+}
+
 async function loadNamedDataFromDrive(token, fileName) {
   const folderId = await ensureFolder(token);
   const existingFile = await findNamedFile(token, folderId, fileName);

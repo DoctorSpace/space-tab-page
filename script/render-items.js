@@ -29,6 +29,7 @@ import {
 } from "./body-metrics.js";
 import { applyTaskBoardStateFromSync, getTaskBoardStateForSync } from "./task-status-data.js";
 import { getThemeColor, openThemeSettings } from "./theme.js";
+import { clearTonix } from "./tonix.js";
 
 const app = document.getElementById("app");
 let currentMode = "default";
@@ -1358,6 +1359,7 @@ async function disconnectGoogleDrive() {
   calendarState.initialized = false;
   calendarState.error = "";
   clearCalendarEventsCache();
+  clearTonix();
   setDriveButtonState({ connected: false });
   renderCalendarMenu();
   setRequestStatus("success", "Вы вышли из Google аккаунта");
