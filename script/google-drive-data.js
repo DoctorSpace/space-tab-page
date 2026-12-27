@@ -2,6 +2,9 @@ const DRIVE_FOLDER_NAME = "Space Tab";
 const DRIVE_FILE_NAME = "space-tab.json";
 const FINANCE_FILE_NAME = "finance.json";
 const BODY_METRICS_FILE_NAME = "body-metrics.json";
+const BACKUP_FOLDER_NAME = "backups";
+const FILES_URL = "https://www.googleapis.com/drive/v3/files";
+const UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files";
 
 function buildMultipartBody(metadata, jsonData) {
   const boundary = `space-tab-${Date.now()}`;
@@ -39,147 +42,110 @@ async function requestDrive(token, url, options = {}) {
 
   if (!response.ok) {
     const message = await response.text();
-    throw new Error(message || `Drive request failed: ${response.status}`);
+    const error = new Error(message || `Drive request failed: ${response.status}`);
+    error.status = response.status;
+    throw error;
   }
 
   return response;
 }
 
-async function ensureFolder(token) {
-  const folderQuery = encodeURIComponent(
-    `name='${DRIVE_FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and trashed=false`
-  );
-  const searchRes = await requestDrive(
-    token,
-    `https://www.googleapis.com/drive/v3/files?q=${folderQuery}&fields=files(id,name)&pageSize=1`
-  );
-  const searchJson = await searchRes.json();
-  const existingFolderId = searchJson.files?.[0]?.id || null;
-
-  if (existingFolderId) return existingFolderId;
-
-  const createRes = await requestDrive(
-    token,
-    "https://www.googleapis.com/drive/v3/files?fields=id,name",
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        name: DRIVE_FOLDER_NAME,
-        mimeType: "application/vnd.google-apps.folder"
-      })
-    }
-  );
-  const created = await createRes.json();
-  return created.id;
+// Если файлов или папок с одним именем несколько, все устройства берут самый старый
+async function listFiles(token, query, orderBy = "createdTime") {
+  const params = new URLSearchParams({
+    q: `${query} and trashed=false`,
+    orderBy,
+    pageSize: "100",
+    fields: "files(id,name,createdTime,headRevisionId)"
+  });
+  const response = await requestDrive(token, `${FILES_URL}?${params}`);
+  return (await response.json()).files || [];
 }
 
-async function findBackupFile(token, folderId) {
-  return findNamedFile(token, folderId, DRIVE_FILE_NAME);
+async function ensureFolder(token, name = DRIVE_FOLDER_NAME, parentId = "") {
+  const mimeType = "application/vnd.google-apps.folder";
+  const parentQuery = parentId ? ` and '${parentId}' in parents` : "";
+  const [existing] = await listFiles(token, `name='${name}' and mimeType='${mimeType}'${parentQuery}`);
+  if (existing) return existing.id;
+
+  const response = await requestDrive(token, `${FILES_URL}?fields=id`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, mimeType, ...(parentId && { parents: [parentId] }) })
+  });
+  return (await response.json()).id;
 }
 
 async function findNamedFile(token, folderId, fileName) {
-  const query = encodeURIComponent(`name='${fileName}' and '${folderId}' in parents and trashed=false`);
-  const searchRes = await requestDrive(
-    token,
-    `https://www.googleapis.com/drive/v3/files?q=${query}&fields=files(id,name,webViewLink)&pageSize=1`
-  );
-  const searchJson = await searchRes.json();
-  return searchJson.files?.[0] || null;
+  return (await listFiles(token, `name='${fileName}' and '${folderId}' in parents`))[0] || null;
 }
 
-async function updateExistingFile(token, fileId, payload, fileName = DRIVE_FILE_NAME) {
-  const multipart = buildMultipartBody({ mimeType: "application/json", name: fileName }, payload);
-  const updateRes = await requestDrive(
-    token,
-    `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=multipart&fields=id,name,webViewLink`,
-    {
-      method: "PATCH",
-      headers: {
-        "Content-Type": multipart.contentType
-      },
-      body: multipart.body
-    }
-  );
-  return updateRes.json();
+async function uploadJson(token, url, method, metadata, content) {
+  const multipart = buildMultipartBody({ mimeType: "application/json", ...metadata }, content);
+  const response = await requestDrive(token, `${url}?uploadType=multipart&fields=id,headRevisionId`, {
+    method,
+    headers: { "Content-Type": multipart.contentType },
+    body: multipart.body
+  });
+  return response.json();
 }
 
-async function createBackupFile(token, payload, folderId, fileName = DRIVE_FILE_NAME) {
-  const multipart = buildMultipartBody(
-    {
-      name: fileName,
-      mimeType: "application/json",
-      parents: [folderId]
-    },
-    payload
-  );
-
-  const createRes = await requestDrive(
-    token,
-    "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,webViewLink",
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": multipart.contentType
-      },
-      body: multipart.body
-    }
-  );
-  return createRes.json();
+export async function readJsonFile(token, fileId) {
+  const response = await requestDrive(token, `${FILES_URL}/${fileId}?alt=media`, { cache: "no-store" });
+  return response.json();
 }
 
-export async function saveSpaceTabDataToDrive(token, payloadData) {
-  return saveNamedDataToDrive(token, DRIVE_FILE_NAME, payloadData);
-}
-
-export async function saveFinanceDataToDrive(token, payloadData) {
-  return saveNamedDataToDrive(token, FINANCE_FILE_NAME, payloadData);
-}
-
-export async function saveBodyMetricsDataToDrive(token, payloadData) {
-  return saveNamedDataToDrive(token, BODY_METRICS_FILE_NAME, payloadData);
-}
-
-async function saveNamedDataToDrive(token, fileName, payloadData) {
-  const payload = {
-    updatedAt: new Date().toISOString(),
-    data: payloadData
-  };
-
-  const folderId = await ensureFolder(token);
-  const existingFile = await findNamedFile(token, folderId, fileName);
-
-  if (existingFile?.id) {
-    const updated = await updateExistingFile(token, existingFile.id, payload, fileName);
-    return {
-      id: updated.id,
-      name: updated.name,
-      webViewLink: updated.webViewLink || null,
-      folderId
-    };
+export async function getFileInfo(token, fileId) {
+  try {
+    const response = await requestDrive(token, `${FILES_URL}/${fileId}?fields=id,headRevisionId,trashed`, { cache: "no-store" });
+    const file = await response.json();
+    return file.trashed ? null : file;
+  } catch (error) {
+    if (error.status === 404) return null;
+    throw error;
   }
-
-  const created = await createBackupFile(token, payload, folderId, fileName);
-  return {
-    id: created.id,
-    name: created.name,
-    webViewLink: created.webViewLink || null,
-    folderId
-  };
 }
 
-export async function loadSpaceTabDataFromDrive(token) {
-  return loadNamedDataFromDrive(token, DRIVE_FILE_NAME);
+export async function findSyncFile(token) {
+  return findNamedFile(token, await ensureFolder(token), DRIVE_FILE_NAME);
 }
 
-export async function loadFinanceDataFromDrive(token) {
-  return loadNamedDataFromDrive(token, FINANCE_FILE_NAME);
+export async function createSyncFile(token, content) {
+  return uploadJson(token, UPLOAD_URL, "POST", { name: DRIVE_FILE_NAME, parents: [await ensureFolder(token)] }, content);
 }
 
-export async function loadBodyMetricsDataFromDrive(token) {
-  return loadNamedDataFromDrive(token, BODY_METRICS_FILE_NAME);
+export function updateSyncFile(token, fileId, content) {
+  return uploadJson(token, `${UPLOAD_URL}/${fileId}`, "PATCH", {}, content);
+}
+
+export async function readLegacyData(token) {
+  const folderId = await ensureFolder(token);
+  const data = {};
+  for (const [section, fileName] of [["finance", FINANCE_FILE_NAME], ["bodyMetrics", BODY_METRICS_FILE_NAME]]) {
+    const file = await findNamedFile(token, folderId, fileName);
+    if (file) data[section] = (await readJsonFile(token, file.id)).data;
+  }
+  return data;
+}
+
+async function ensureBackupFolder(token) {
+  return ensureFolder(token, BACKUP_FOLDER_NAME, await ensureFolder(token));
+}
+
+export async function listBackupFiles(token) {
+  return listFiles(token, `'${await ensureBackupFolder(token)}' in parents`, "createdTime desc");
+}
+
+export async function createBackupFile(token, name, content) {
+  return uploadJson(token, UPLOAD_URL, "POST", { name, parents: [await ensureBackupFolder(token)] }, content);
+}
+
+export function trashFile(token, fileId) {
+  return requestDrive(token, `${FILES_URL}/${fileId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ trashed: true })
+  });
 }
 
 export async function loadTonixFileFromDrive(token) {

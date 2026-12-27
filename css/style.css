@@ -286,7 +286,7 @@ body {
   position: absolute;
   top: calc(100% - 4px);
   right: max(var(--page-gutter), (100% - 1800px) / 2);
-  width: 260px;
+  width: 280px;
   border-radius: 14px;
   border: 1px solid rgb(from var(--theme-border) r g b / 0.2);
   background: var(--theme-surface);
@@ -1000,16 +1000,56 @@ body {
 }
 
 .drive-menu__head {
+  white-space: nowrap;
+  min-height: 40px;
   display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 10px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px;
   color: var(--theme-text);
   font-size: 13px;
   font-weight: 600;
 }
 
+.drive-menu__sync {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--theme-muted);
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.drive-menu__sync[hidden] {
+  display: none;
+}
+
+.drive-menu__sync svg {
+  width: 15px;
+  height: 15px;
+}
+
+.drive-menu__sync:hover {
+  background: rgb(from var(--theme-accent) r g b / 0.16);
+  color: var(--theme-accent);
+}
+
+.drive-menu__sync--running {
+  color: var(--theme-accent);
+}
+
+.drive-menu__sync--running svg {
+  animation: spin 0.9s linear infinite;
+}
+
 .drive-menu__status {
+  margin-left: auto;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1279,6 +1319,24 @@ body {
   color: var(--theme-muted);
   font-size: 13px;
   line-height: 1.5;
+}
+
+.confirm-dialog__field {
+  margin-top: 14px;
+  display: grid;
+  gap: 6px;
+  color: var(--theme-muted);
+  font-size: 12px;
+}
+
+.confirm-dialog__field select {
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid rgb(from var(--theme-border) r g b / 0.2);
+  border-radius: 10px;
+  background: var(--theme-background);
+  color: var(--theme-text);
+  font-size: 13px;
 }
 
 .confirm-dialog__actions {

@@ -1,4 +1,4 @@
-import { HABITS_KEY, initHabits, toggleHabits } from "./habits.js";
+import { initHabits, toggleHabits } from "./habits.js";
 import { runSpeedTest } from "./speedtest.js";
 import {
   loadLinksState,
@@ -10,24 +10,12 @@ import {
   sanitizeCategories
 } from "./links-data.js";
 import { hasGoogleIdentityAuth, getGoogleAuthToken, clearCachedGoogleAuthToken } from "./google-auth.js";
-import {
-  loadBodyMetricsDataFromDrive,
-  loadFinanceDataFromDrive,
-  loadSpaceTabDataFromDrive,
-  saveBodyMetricsDataToDrive,
-  saveFinanceDataToDrive,
-  saveSpaceTabDataToDrive
-} from "./google-drive-data.js";
+import { getBackups, initDriveSync, restoreBackup, scheduleSync, SECTION_KEYS, setSyncEnabled, syncNow } from "./drive-sync.js";
 import { loadCalendarEvents, loadCalendarList } from "./google-calendar-data.js";
 import { initCurrencyConverter } from "./currency-converter.js";
-import { applyFinanceStateFromSync, getFinanceStateForSync, initFinance, openFinanceModal } from "./finance.js";
+import { initFinance, openFinanceModal } from "./finance.js";
 import { initSittingReminders, openSittingReminders } from "./sitting-reminders.js";
-import {
-  applyBodyMetricsStateFromSync,
-  getBodyMetricsStateForSync,
-  initBodyMetrics
-} from "./body-metrics.js";
-import { applyTaskBoardStateFromSync, getTaskBoardStateForSync } from "./task-status-data.js";
+import { initBodyMetrics } from "./body-metrics.js";
 import { getThemeColor, openThemeSettings } from "./theme.js";
 import { clearTonix } from "./tonix.js";
 
@@ -38,10 +26,9 @@ let speedTestResultsTimer = null;
 let editMode = false;
 let editingItem = null;
 let linksState = loadLinksState();
-let driveSyncRunning = false;
-let driveLoadRunning = false;
 let driveConnected = false;
-let driveAutoSyncTimer = null;
+let syncState = "";
+let syncedAt = "";
 let headerRef = null;
 let linksNavRef = null;
 let requestStatusRef = null;
@@ -54,9 +41,6 @@ const dragState = {
   sourceCategoryIndex: null,
   sourceItemIndex: null
 };
-const NOTES_KEY = "notes_data";
-const NOTES_GROUPS_KEY = "notes_groups_v1";
-const NOTES_GROUP_ORDER_KEY = "notes_group_order_v1";
 const CALENDAR_SELECTION_KEY = "google_calendar_selection";
 const CALENDAR_EVENTS_CACHE_KEY = "google_calendar_events_cache";
 const CALENDAR_EVENTS_LIMIT = 18;
@@ -938,64 +922,14 @@ function buildCategoryLayout(items) {
   return { placements, emptyCells };
 }
 
-function getHabitsState() {
-  try {
-    const raw = localStorage.getItem(HABITS_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
-
-function getNotesState() {
-  try {
-    const raw = localStorage.getItem(NOTES_KEY);
-    const notes = raw ? JSON.parse(raw) : [];
-    return Array.isArray(notes) ? notes : [];
-  } catch {
-    return [];
-  }
-}
-
-function getNoteGroupsState() {
-  try {
-    const raw = localStorage.getItem(NOTES_GROUPS_KEY);
-    const groups = raw ? JSON.parse(raw) : [];
-    return Array.isArray(groups) ? groups : [];
-  } catch {
-    return [];
-  }
-}
-
-function getNoteGroupOrderState() {
-  try {
-    const raw = localStorage.getItem(NOTES_GROUP_ORDER_KEY);
-    const order = raw ? JSON.parse(raw) : [];
-    return Array.isArray(order) ? order : [];
-  } catch {
-    return [];
-  }
-}
-
-function buildDrivePayload() {
-  return {
-    links: linksState,
-    habits: getHabitsState(),
-    notes: getNotesState(),
-    noteGroups: getNoteGroupsState(),
-    noteGroupOrder: getNoteGroupOrderState(),
-    taskBoard: getTaskBoardStateForSync()
-  };
-}
-
 function getCurrentCategories() {
   return getCategoriesByMode(linksState, currentMode);
 }
 
 const MENU_ICONS = {
   login: "M10 17l5-5-5-5M15 12H4M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4",
-  save: "M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.5a3.8 3.8 0 0 1-.5 7.5M12 20v-8M9 15l3-3 3 3",
-  load: "M7 17a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 9.5a3.8 3.8 0 0 1-.5 7.5M12 12v8M9 17l3 3 3-3",
+  sync: "M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M21 12a9 9 0 0 1-15 6.7L3 16M3 21v-5h5",
+  restore: "M4 12a8 8 0 1 0 2.6-5.9L4 8.5M4 4v4.5h4.5M12 8v4.5l3 1.5",
   logout: "M14 17l5-5-5-5M19 12H8M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4",
   colors: "M12 3.5s6 6.2 6 10.5a6 6 0 0 1-12 0c0-4.3 6-10.5 6-10.5ZM12 17a3 3 0 0 0 3-3"
 };
@@ -1004,27 +938,41 @@ function menuItemContent(icon, label) {
   return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${MENU_ICONS[icon]}"/></svg>${label}`;
 }
 
-function setDriveButtonState(state = {}) {
-  const button = headerRef?.querySelector("#google-drive-btn");
-  const loadBtn = headerRef?.querySelector("#google-drive-load-btn");
-  const logoutBtn = headerRef?.querySelector("#google-drive-logout-btn");
-  if (!button) return;
+function getDriveStatus({ connected, error }) {
+  if (error) return { text: "Ошибка", state: "error" };
+  if (!connected) return { text: "Не подключён" };
+  return {
+    syncing: { text: "Синхронизация…" },
+    saved: { text: `Сохранено в ${syncedAt}`, state: "connected" },
+    error: { text: "Ошибка", state: "error", title: "Не удалось синхронизировать. Повторим сами через минуту" },
+    choice: { text: "Не объединено", title: "Нажмите на значок синхронизации, чтобы выбрать, какие данные оставить" },
+    busy: { text: "Ждёт правок", title: "Закончите редактирование, и данные обновятся" }
+  }[syncState] || { text: "Подключён", state: "connected" };
+}
 
-  const { saving = false, connected = driveConnected, error = false } = state;
-  button.disabled = saving;
-  button.innerHTML = connected
-    ? menuItemContent("save", saving ? "Сохраняем…" : "Сохранить на Диск")
-    : menuItemContent("login", "Войти в Google");
-  if (loadBtn) {
-    loadBtn.hidden = !connected;
-    loadBtn.disabled = saving;
-  }
-  if (logoutBtn) logoutBtn.hidden = !connected || saving;
+function setDriveButtonState({ connected = driveConnected, error = false } = {}) {
+  if (!headerRef) return;
+  headerRef.querySelector("#google-drive-btn").hidden = connected;
+  headerRef.querySelector("#google-drive-restore-btn").hidden = !connected;
+  headerRef.querySelector("#google-drive-logout-btn").hidden = !connected;
 
+  const syncBtn = headerRef.querySelector("#google-drive-sync-btn");
+  syncBtn.hidden = !connected;
+  syncBtn.classList.toggle("drive-menu__sync--running", syncState === "syncing");
+
+  const { text, state = "", title = "" } = getDriveStatus({ connected, error });
   const status = headerRef.querySelector("#drive-menu-status");
-  status.textContent = error ? "Ошибка" : connected ? "Подключён" : "Не подключён";
-  status.dataset.state = error ? "error" : connected ? "connected" : "";
+  status.textContent = text;
+  status.title = title;
+  status.dataset.state = state;
   updateCalendarButtonState();
+}
+
+function handleSyncStatus(result) {
+  if (!driveConnected) return;
+  syncState = result;
+  if (result === "saved") syncedAt = new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  setDriveButtonState();
 }
 
 function createRequestStatusBar() {
@@ -1085,10 +1033,6 @@ function showSyncToast(message, type = "success") {
   }, 1800);
 }
 
-function scheduleDriveSync(delay = 900) {
-  void delay;
-}
-
 async function loginGoogle({ interactive = true }) {
   if (!hasGoogleIdentityAuth()) {
     setRequestStatus("error", "Google auth недоступен");
@@ -1102,6 +1046,7 @@ async function loginGoogle({ interactive = true }) {
     driveConnected = true;
     setDriveButtonState({ connected: true });
     restoreCalendarEvents();
+    setSyncEnabled(true);
     setRequestStatus("success", "Вход в Google выполнен");
     showSyncToast("Вход в Google выполнен", "success");
     return true;
@@ -1115,7 +1060,7 @@ async function loginGoogle({ interactive = true }) {
   }
 }
 
-function confirmDriveAction({ title, text, action }) {
+function askInDialog({ title, text, body = "", actions }) {
   return new Promise((resolve) => {
     const dialog = document.createElement("dialog");
     dialog.className = "confirm-dialog";
@@ -1124,9 +1069,10 @@ function confirmDriveAction({ title, text, action }) {
       <form method="dialog">
         <h3 id="confirm-dialog-title">${title}</h3>
         <p>${text}</p>
+        ${body}
         <div class="confirm-dialog__actions">
           <button class="confirm-dialog__btn">Отмена</button>
-          <button class="confirm-dialog__btn confirm-dialog__btn--primary" value="confirm">${action}</button>
+          ${actions.map(({ label, value }) => `<button class="confirm-dialog__btn confirm-dialog__btn--primary" value="${value}">${label}</button>`).join("")}
         </div>
       </form>
     `;
@@ -1135,192 +1081,93 @@ function confirmDriveAction({ title, text, action }) {
       if (event.target === dialog) dialog.close();
     });
     dialog.addEventListener("close", () => {
+      const choice = dialog.querySelector("select")?.value;
       dialog.remove();
-      resolve(dialog.returnValue === "confirm");
+      resolve(dialog.returnValue && (choice || dialog.returnValue));
     });
     document.body.appendChild(dialog);
     dialog.showModal();
   });
 }
 
-async function syncToDrive({ interactive, notify = false }) {
-  if (driveSyncRunning || driveLoadRunning) return;
-
-  if (!hasGoogleIdentityAuth()) {
-    setDriveButtonState({ error: true, connected: false });
-    setTimeout(() => setDriveButtonState({ connected: false }), 1400);
-    return;
-  }
-
-  driveSyncRunning = true;
-  setDriveButtonState({ saving: true, connected: driveConnected });
-  setRequestStatus("loading", "Сохраняем данные в Google Drive...");
-
-  try {
-    let token = await getGoogleAuthToken(interactive);
-    let driveResult = null;
-    let financeDriveResult = null;
-    let bodyMetricsDriveResult = null;
-    try {
-      driveResult = await saveSpaceTabDataToDrive(token, buildDrivePayload());
-      financeDriveResult = await saveFinanceDataToDrive(token, getFinanceStateForSync());
-      bodyMetricsDriveResult = await saveBodyMetricsDataToDrive(token, getBodyMetricsStateForSync());
-    } catch (error) {
-      if (error?.code === "AUTH_EXPIRED" || String(error?.message).includes("AUTH_EXPIRED")) {
-        await clearCachedGoogleAuthToken(token);
-        token = await getGoogleAuthToken(true);
-        driveResult = await saveSpaceTabDataToDrive(token, buildDrivePayload());
-        financeDriveResult = await saveFinanceDataToDrive(token, getFinanceStateForSync());
-        bodyMetricsDriveResult = await saveBodyMetricsDataToDrive(token, getBodyMetricsStateForSync());
-      } else {
-        throw error;
-      }
-    }
-
-    driveConnected = true;
-    console.info("Drive sync success", driveResult, financeDriveResult, bodyMetricsDriveResult);
-    setDriveButtonState({ connected: true });
-    setRequestStatus("success", "Сохранение в Google Drive завершено");
-    if (interactive || notify) {
-      showSyncToast("Успешно сохранено в Google Drive", "success");
-    }
-  } catch (error) {
-    console.error("Drive sync failed", error);
-    setDriveButtonState({ error: true, connected: driveConnected });
-    setRequestStatus("error", "Ошибка сохранения в Google Drive");
-    setTimeout(() => setDriveButtonState({ connected: driveConnected }), 1400);
-    if (interactive || notify) {
-      showSyncToast("Ошибка сохранения в Google Drive", "error");
-    }
-  } finally {
-    driveSyncRunning = false;
-  }
+function askSyncPriority() {
+  return askInDialog({
+    title: "Объединить данные с Google Drive?",
+    text: "Записи из браузера и с Диска сложатся вместе. Некоторые из них отличаются: какой вариант оставить? Копия данных до объединения сохранится в папке backups.",
+    actions: [{ label: "Из браузера", value: "local" }, { label: "С Диска", value: "remote" }]
+  });
 }
 
-async function loadFromDrive({ interactive }) {
-  if (driveLoadRunning || driveSyncRunning) return;
-  if (!hasGoogleIdentityAuth()) {
-    showSyncToast("Google auth недоступен", "error");
-    return;
-  }
+// Открытое окно держит черновик: подменять данные под ним нельзя
+function isEditing() {
+  return editMode || Boolean(document.querySelector([
+    "#notes-modal",
+    "#task-status-modal",
+    "#habits-editor-modal",
+    ".habits-overview-modal--open",
+    '#habits-modal[style*="flex"]',
+    ".finance-modal--open",
+    ".body-metrics-modal--open"
+  ].join()) || document.activeElement?.closest("#body-metrics-quick-form"));
+}
 
-  const taskStatusesRestoreStarted = new CustomEvent("space-tab:task-statuses-restore-started", {
-    cancelable: true
-  });
-  if (!window.dispatchEvent(taskStatusesRestoreStarted)) return;
-  driveLoadRunning = true;
+function refreshLinks() {
+  linksState = loadLinksState();
+  editingItem = null;
+  renderCategories();
+}
+
+function refreshFromStorage() {
+  refreshLinks();
+  initHabits();
+  initBodyMetrics();
+  window.dispatchEvent(new CustomEvent("space-tab:notes-restored"));
+}
+
+function handleSyncApplied() {
+  refreshFromStorage();
+  // Доска задач умеет принимать данные из другой вкладки, не теряя черновик
+  window.dispatchEvent(new StorageEvent("storage", { key: SECTION_KEYS.taskBoard }));
+}
+
+function formatBackup({ name, createdTime }) {
+  const date = new Date(createdTime).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  if (name.includes("before-restore")) return `${date}, до восстановления`;
+  if (name.includes("before-sync")) return `${date}, до объединения`;
+  return date;
+}
+
+async function restoreFromBackup() {
   try {
-    setRequestStatus("loading", "Загружаем данные из Google Drive...");
-    let token = await getGoogleAuthToken(interactive);
-    let result = null;
-    let financeResult = null;
-    let bodyMetricsResult = null;
-    try {
-      result = await loadSpaceTabDataFromDrive(token);
-      financeResult = await loadFinanceDataFromDrive(token);
-      bodyMetricsResult = await loadBodyMetricsDataFromDrive(token);
-    } catch (error) {
-      if (error?.code === "AUTH_EXPIRED" || String(error?.message).includes("AUTH_EXPIRED")) {
-        await clearCachedGoogleAuthToken(token);
-        token = await getGoogleAuthToken(true);
-        result = await loadSpaceTabDataFromDrive(token);
-        financeResult = await loadFinanceDataFromDrive(token);
-        bodyMetricsResult = await loadBodyMetricsDataFromDrive(token);
-      } else {
-        throw error;
-      }
-    }
-
-    driveConnected = true;
-    setDriveButtonState({ connected: true });
-
-    if (!result?.data) {
-      showSyncToast("Файл не найден в Google Drive", "error");
+    const backups = await getBackups();
+    if (!backups.length) {
+      showSyncToast("Резервных копий пока нет", "error");
       return;
     }
-
-    let notesRestoreSkipped = false;
-    let taskBoardRestoreSkipped = false;
-    if (result.data.links) {
-      linksState = result.data.links;
-      saveLinksState(linksState);
-    }
-    if (result.data.habits) {
-      localStorage.setItem(HABITS_KEY, JSON.stringify(result.data.habits));
-      window.dispatchEvent(new CustomEvent("space-tab:habits-updated"));
-    }
-    if (Array.isArray(result.data.notes)) {
-      const beforeNotesRestore = new CustomEvent("space-tab:before-notes-restore", {
-        detail: { confirmation: null }
-      });
-      window.dispatchEvent(beforeNotesRestore);
-      const canRestoreNotes = await (beforeNotesRestore.detail.confirmation ?? true);
-      if (canRestoreNotes) {
-        localStorage.setItem(NOTES_KEY, JSON.stringify(result.data.notes));
-        if (Array.isArray(result.data.noteGroups)) {
-          localStorage.setItem(NOTES_GROUPS_KEY, JSON.stringify(result.data.noteGroups));
-        } else {
-          localStorage.removeItem(NOTES_GROUPS_KEY);
-        }
-        if (Array.isArray(result.data.noteGroupOrder)) {
-          localStorage.setItem(NOTES_GROUP_ORDER_KEY, JSON.stringify(result.data.noteGroupOrder));
-        } else {
-          localStorage.removeItem(NOTES_GROUP_ORDER_KEY);
-        }
-        window.dispatchEvent(new CustomEvent("space-tab:notes-restored"));
-      } else {
-        notesRestoreSkipped = true;
-      }
-    }
-    if (result.data.taskBoard) {
-      const beforeTaskBoardRestore = new CustomEvent("space-tab:before-task-statuses-restore", {
-        detail: { confirmation: null }
-      });
-      window.dispatchEvent(beforeTaskBoardRestore);
-      const canRestoreTaskBoard = await (beforeTaskBoardRestore.detail.confirmation ?? true);
-      if (canRestoreTaskBoard) {
-        applyTaskBoardStateFromSync(result.data.taskBoard);
-      } else {
-        taskBoardRestoreSkipped = true;
-      }
-    }
-    if (bodyMetricsResult?.data) {
-      applyBodyMetricsStateFromSync(bodyMetricsResult.data);
-    } else if (result.data.bodyMetrics) {
-      applyBodyMetricsStateFromSync(result.data.bodyMetrics);
-    }
-    if (financeResult?.data) {
-      applyFinanceStateFromSync(financeResult.data);
-    }
-
-    renderCategories();
-    initHabits();
-    initBodyMetrics();
-    initFinance();
-    setRequestStatus("success", "Загрузка из Google Drive завершена");
-    showSyncToast(
-      notesRestoreSkipped || taskBoardRestoreSkipped
-        ? "Данные загружены, открытые черновики оставлены без изменений"
-        : "Файл загружен из Google Drive",
-      "success"
-    );
+    const fileId = await askInDialog({
+      title: "Восстановить из копии?",
+      text: "Данные на всех устройствах станут такими, как в копии. Всё, что вы добавили или изменили после неё, пропадёт. Текущие данные сначала тоже сохранятся в копию.",
+      body: `
+        <label class="confirm-dialog__field">Копия
+          <select>${backups.map((backup) => `<option value="${escapeHtml(backup.id)}">${escapeHtml(formatBackup(backup))}</option>`).join("")}</select>
+        </label>
+      `,
+      actions: [{ label: "Восстановить", value: "restore" }]
+    });
+    if (!fileId) return;
+    setRequestStatus("loading", "Восстанавливаем данные из копии...");
+    await restoreBackup(fileId);
+    setRequestStatus("success", "Данные восстановлены из копии");
+    showSyncToast("Данные восстановлены из копии", "success");
   } catch (error) {
-    console.error("Drive load failed", error);
-    setRequestStatus("error", "Ошибка загрузки из Google Drive");
-    showSyncToast("Ошибка загрузки из Google Drive", "error");
-  } finally {
-    driveLoadRunning = false;
-    window.dispatchEvent(new CustomEvent("space-tab:task-statuses-restore-finished"));
+    console.error("Backup restore failed", error);
+    setRequestStatus("error", "Не удалось восстановить данные из копии");
+    showSyncToast("Не удалось восстановить данные", "error");
   }
 }
 
 async function disconnectGoogleDrive() {
   if (!hasGoogleIdentityAuth()) return;
-
-  if (driveAutoSyncTimer) {
-    clearTimeout(driveAutoSyncTimer);
-    driveAutoSyncTimer = null;
-  }
 
   try {
     setRequestStatus("loading", "Выход из Google аккаунта...");
@@ -1337,6 +1184,8 @@ async function disconnectGoogleDrive() {
   } catch {}
 
   driveConnected = false;
+  syncState = "";
+  setSyncEnabled(false);
   calendarState.calendars = [];
   calendarState.events = [];
   calendarState.eventsDayStamp = null;
@@ -1361,6 +1210,7 @@ function initDriveButtonState() {
       driveConnected = true;
       setDriveButtonState({ connected: true });
       restoreCalendarEvents();
+      setSyncEnabled(true);
     })
     .catch(() => {
       driveConnected = false;
@@ -1370,7 +1220,7 @@ function initDriveButtonState() {
 
 function saveLinksAndSync() {
   saveLinksState(linksState);
-  scheduleDriveSync();
+  scheduleSync();
 }
 
 function toggleEditMode() {
@@ -1438,7 +1288,7 @@ function createLinksNav() {
     const addCategoryBtn = event.target.closest("#add-category-btn");
     if (addCategoryBtn) {
       const modeKey = getModeKey(currentMode);
-      linksState[modeKey].push({ title: "Новая категория", items: [] });
+      linksState[modeKey].push({ id: crypto.randomUUID(), title: "Новая категория", items: [] });
       saveLinksAndSync();
       renderCategories();
     }
@@ -1526,9 +1376,13 @@ function createHeader() {
       </aside>
       <div class="drive-menu__overlay" id="drive-menu-overlay"></div>
       <aside class="drive-menu" id="drive-menu" aria-label="Меню" inert>
-        <div class="drive-menu__head">Google Drive<span class="drive-menu__status" id="drive-menu-status">Не подключён</span></div>
+        <div class="drive-menu__head">
+          Google Drive
+          <button class="drive-menu__sync" id="google-drive-sync-btn" type="button" title="Синхронизировать сейчас" aria-label="Синхронизировать сейчас" hidden>${menuItemContent("sync", "")}</button>
+          <span class="drive-menu__status" id="drive-menu-status" role="status">Не подключён</span>
+        </div>
         <button class="drive-menu__item" id="google-drive-btn" type="button">${menuItemContent("login", "Войти в Google")}</button>
-        <button class="drive-menu__item" id="google-drive-load-btn" type="button" hidden>${menuItemContent("load", "Загрузить с Диска")}</button>
+        <button class="drive-menu__item" id="google-drive-restore-btn" type="button" hidden>${menuItemContent("restore", "Восстановить из копии")}</button>
         <button class="drive-menu__item" id="google-drive-logout-btn" type="button" hidden>${menuItemContent("logout", "Выйти из Google")}</button>
         <hr class="drive-menu__divider">
         <button class="drive-menu__item" id="theme-settings-open" type="button" aria-haspopup="dialog">${menuItemContent("colors", "Цвета интерфейса")}</button>
@@ -1684,36 +1538,17 @@ function createHeader() {
     refreshCalendarEvents({ interactive: false });
   });
 
-  header
-    .querySelector("#google-drive-btn")
-    ?.addEventListener("click", async () => {
-      if (!driveConnected) {
-        await loginGoogle({ interactive: true });
-        setDriveMenuOpen(false);
-        return;
-      }
-
-      const confirmed = await confirmDriveAction({
-        title: "Сохранить на Google Drive?",
-        text: "Прошлая копия на Диске заменится данными из этого браузера.",
-        action: "Сохранить"
-      });
-      if (!confirmed) return;
-      syncToDrive({ interactive: false, notify: true });
-      setDriveMenuOpen(false);
-    });
-  header
-    .querySelector("#google-drive-load-btn")
-    ?.addEventListener("click", async () => {
-      const confirmed = await confirmDriveAction({
-        title: "Загрузить с Google Drive?",
-        text: "Данные в этом браузере заменятся копией с Диска. Всё, что вы не сохранили на Диск, пропадёт.",
-        action: "Загрузить"
-      });
-      if (!confirmed) return;
-      loadFromDrive({ interactive: !driveConnected });
-      setDriveMenuOpen(false);
-    });
+  header.querySelector("#google-drive-btn")?.addEventListener("click", () => {
+    setDriveMenuOpen(false);
+    loginGoogle({ interactive: true });
+  });
+  header.querySelector("#google-drive-sync-btn")?.addEventListener("click", () => {
+    if (syncState !== "syncing") syncNow({ manual: true });
+  });
+  header.querySelector("#google-drive-restore-btn")?.addEventListener("click", () => {
+    setDriveMenuOpen(false);
+    restoreFromBackup();
+  });
   header.querySelector("#google-drive-logout-btn")?.addEventListener("click", () => {
     disconnectGoogleDrive();
     setDriveMenuOpen(false);
@@ -2208,6 +2043,7 @@ function attachAppEvents() {
       const occupied = new Set(buildCategoryLayout(categories[categoryIndex].items).placements.map((p) => p.cellIndex));
       const firstFree = Array.from({ length: 16 }, (_, i) => i).find((i) => !occupied.has(i)) ?? 0;
       categories[categoryIndex].items.push({
+        id: crypto.randomUUID(),
         name: "Новая ссылка",
         link: "https://",
         img: "",
@@ -2484,6 +2320,12 @@ function init() {
   updateModeTabsState();
   window.dispatchEvent(new CustomEvent("space-tab:link-mode-changed", { detail: { mode: currentMode } }));
 
+  initDriveSync({
+    isBusy: isEditing,
+    askPriority: askSyncPriority,
+    onApplied: handleSyncApplied,
+    onStatus: handleSyncStatus
+  });
   initDriveButtonState();
   scheduleCalendarDayCheck();
   document.addEventListener("visibilitychange", () => {
@@ -2497,16 +2339,16 @@ function init() {
   initFinance();
   initSittingReminders();
 
-  window.addEventListener("space-tab:habits-updated", () => {
-    scheduleDriveSync();
+  ["habits", "notes", "body-metrics", "finance", "task-statuses"].forEach((section) => {
+    window.addEventListener(`space-tab:${section}-updated`, () => scheduleSync());
   });
-
-  window.addEventListener("space-tab:notes-updated", () => {
-    scheduleDriveSync();
-  });
-
-  window.addEventListener("space-tab:body-metrics-updated", () => {
-    scheduleDriveSync();
+  // Без этого вторая вкладка сохранила бы поверх новых данных свои старые
+  window.addEventListener("storage", ({ key, isTrusted }) => {
+    if (!isTrusted) return;
+    const { links, habits, notes, bodyMetrics } = SECTION_KEYS;
+    if (key === links) refreshLinks();
+    // Остальные разделы читают данные заново при каждом действии, а черновик в открытом окне сбрасывать нельзя
+    if ([habits, notes, bodyMetrics].includes(key) && !isEditing()) refreshFromStorage();
   });
 }
 

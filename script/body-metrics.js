@@ -689,15 +689,6 @@ function handleEscape(event) {
   }
 }
 
-export function getBodyMetricsStateForSync() {
-  return loadData();
-}
-
-export function applyBodyMetricsStateFromSync(data) {
-  saveData(data);
-  renderAll();
-}
-
 export function initBodyMetrics() {
   renderWidget();
   reminderSignature = `${getToday()}-${shouldShowSundayReminder(loadData())}`;

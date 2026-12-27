@@ -197,26 +197,6 @@ function saveFinanceData(data) {
   window.dispatchEvent(new CustomEvent("space-tab:finance-updated"));
 }
 
-function getFinanceStateForSync() {
-  return loadFinanceData();
-}
-
-function applyFinanceStateFromSync(payload) {
-  const nextData = payload && typeof payload === "object" ? payload : defaultFinanceData;
-  const normalized = (() => {
-    try {
-      const raw = JSON.stringify(nextData);
-      localStorage.setItem(FINANCE_KEY, raw);
-      return loadFinanceData();
-    } catch {
-      return loadFinanceData();
-    }
-  })();
-  localStorage.setItem(FINANCE_KEY, JSON.stringify(normalized));
-  window.dispatchEvent(new CustomEvent("space-tab:finance-updated"));
-  return normalized;
-}
-
 function showFinanceConfirm({ title, message, confirmLabel, danger = false, inputLabel = "", inputPlaceholder = "", inputValue = "" }) {
   if (document.getElementById("finance-confirm")) return Promise.resolve(false);
 
@@ -2242,4 +2222,4 @@ function initFinance() {
   document.addEventListener("keydown", handleFinanceEscape);
 }
 
-export { applyFinanceStateFromSync, closeFinanceModal, getFinanceStateForSync, initFinance, openFinanceModal, renderFinanceModal };
+export { closeFinanceModal, initFinance, openFinanceModal, renderFinanceModal };

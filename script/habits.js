@@ -1,4 +1,5 @@
 import { getThemeColor } from "./theme.js";
+import { merge3 } from "./sync-merge.js";
 import { getTonixStreak, isTonixPlanned } from "./tonix-data.js";
 import { getTonixState, refreshTonix, TONIX_URL } from "./tonix.js";
 
@@ -21,6 +22,7 @@ function habitColor(habit, resolveRole = (role) => `var(--theme-${role})`) {
 }
 
 let habitsDraft = null;
+let habitsBeforeEdit = [];
 let tonixHiddenDraft = false;
 
 function loadData() {
@@ -81,6 +83,7 @@ function cloneHabits(habits) {
 function initHabitsDraft() {
   const data = loadData();
   habitsDraft = cloneHabits(data.habits);
+  habitsBeforeEdit = data.habits;
   tonixHiddenDraft = Boolean(data.tonixHidden);
 }
 
@@ -193,8 +196,8 @@ function openHabitsEditorModal() {
     }
 
     if (action === "add-habit") {
-      const newId = Math.max(0, ...habitsDraft.map((h) => h.id)) + 1;
-      habitsDraft.push({ id: newId, name: "Новая" });
+      // Номер по порядку совпал бы с привычкой, добавленной на другом устройстве
+      habitsDraft.push({ id: Date.now(), name: "Новая" });
       renderHabitsEditorModal(modal);
       return;
     }
@@ -215,13 +218,15 @@ function openHabitsEditorModal() {
 
     if (action === "save-habits") {
       const data = loadData();
-      data.habits = habitsDraft
+      const edited = habitsDraft
         .map((habit) => ({
           id: habit.id,
           name: String(habit.name || "").trim() || "Новая",
           color: habit.color || ""
         }))
         .filter((habit) => habit.name);
+      // Пока редактор был открыт, привычки могли прийти с другого устройства
+      data.habits = merge3(habitsBeforeEdit, edited, data.habits, { prefer: "local" });
       data.tonixHidden = tonixHiddenDraft;
       saveData(data);
       refreshVisibleTonix();

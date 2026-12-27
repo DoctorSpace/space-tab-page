@@ -102,7 +102,6 @@ let saveTimer = null;
 let saveLabelTimer = null;
 let draggedTaskId = "";
 let draggedStatusId = "";
-let driveRestoreRunning = false;
 let dueRefreshTimer = null;
 let reminderTimer = null;
 let markerPickerOpen = false;
@@ -667,9 +666,9 @@ function renderLauncher() {
   const badgeState = dueSummary.marked ? "attention" : dueSummary.overdue ? "overdue" : dueSummary.today ? "today" : "tomorrow";
   const badgeTitle = `Требуют внимания: ${dueSummary.marked} · Просрочено: ${dueSummary.overdue} · Сегодня: ${dueSummary.today} · Завтра: ${dueSummary.tomorrow}`;
   host.innerHTML = `
-    <button class="task-status-btn" id="task-status-btn" type="button" aria-label="Открыть статусы по задачам${attentionCount ? `. ${badgeTitle}` : ""}" ${driveRestoreRunning ? "disabled" : ""}>
+    <button class="task-status-btn" id="task-status-btn" type="button" aria-label="Открыть статусы по задачам${attentionCount ? `. ${badgeTitle}` : ""}">
       <span class="task-status-btn__icon">${iconSvg("flask", 17)}</span>
-      <span>${driveRestoreRunning ? "Загрузка..." : "Статусы"}</span>
+      <span>Статусы</span>
       ${attentionCount ? `<span class="task-status-btn__badge task-status-btn__badge--${badgeState}" title="${badgeTitle}">${attentionCount}</span>` : ""}
     </button>
   `;
@@ -877,7 +876,7 @@ function renderBoardContent() {
 }
 
 function openBoard() {
-  if (driveRestoreRunning || document.getElementById("task-status-modal")) return;
+  if (document.getElementById("task-status-modal")) return;
   board = loadTaskBoard();
   const modal = document.createElement("div");
   modal.id = "task-status-modal";
@@ -1602,23 +1601,6 @@ window.addEventListener("space-tab:link-mode-changed", () => {
   renderLauncher();
   if (!visibleMode() && document.getElementById("task-status-modal")) closeBoard();
 });
-window.addEventListener("space-tab:task-statuses-restored", () => {
-  clearTimeout(saveTimer);
-  saveTimer = null;
-  pendingStatusFields.clear();
-  pendingTaskFields.clear();
-  pendingLinkFields.clear();
-  pendingResponsibleFields.clear();
-  sprintEditor = null;
-  taskDraft = null;
-  document.querySelector("#task-status-detail")?.remove();
-  board = loadTaskBoard();
-  if (selectedStatusId && !board.statuses.some((status) => status.id === selectedStatusId)) selectedStatusId = "";
-  renderLauncher();
-  scheduleReminder();
-  if (document.getElementById("task-status-modal")) renderBoardContent();
-});
-
 window.addEventListener("storage", (event) => {
   if (event.key === COLLAPSED_SPRINTS_KEY) {
     collapsedSprints.clear();
@@ -1714,28 +1696,6 @@ window.addEventListener("storage", (event) => {
 });
 
 window.addEventListener("pagehide", flushPendingSave);
-
-window.addEventListener("space-tab:task-statuses-restore-started", (event) => {
-  if (saveTimer && !window.confirm("В статусах задач есть несохранённый текст. Заменить его данными из Google Drive?")) {
-    event.preventDefault();
-    return;
-  }
-  driveRestoreRunning = true;
-  if (document.getElementById("task-status-modal")) closeBoard();
-  renderLauncher();
-});
-
-window.addEventListener("space-tab:task-statuses-restore-finished", () => {
-  driveRestoreRunning = false;
-  renderLauncher();
-});
-
-window.addEventListener("space-tab:before-task-statuses-restore", (event) => {
-  if (!saveTimer) return;
-  event.detail.confirmation = window.confirm(
-    "В статусах задач есть несохранённый текст. Заменить его данными из Google Drive?"
-  );
-});
 
 renderLauncher();
 scheduleDueRefresh();

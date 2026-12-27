@@ -282,16 +282,6 @@ export function saveTaskBoard(board) {
   return safeBoard;
 }
 
-export function getTaskBoardStateForSync() {
-  return loadTaskBoard();
-}
-
-export function applyTaskBoardStateFromSync(value) {
-  const board = saveTaskBoard(value);
-  window.dispatchEvent(new CustomEvent("space-tab:task-statuses-restored", { detail: { board } }));
-  return board;
-}
-
 export function makeTask(statusId) {
   const now = Date.now();
   return {
