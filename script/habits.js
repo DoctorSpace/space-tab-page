@@ -1,14 +1,29 @@
+import { getThemeColor } from "./theme.js";
+import { merge3 } from "./sync-merge.js";
+import { getTonixStreak, isTonixPlanned } from "./tonix-data.js";
+import { getTonixState, refreshTonix, TONIX_URL } from "./tonix.js";
+
 export const HABITS_KEY = "habits_tracker_data";
 const HABITS_COLLAPSED_KEY = "habits_tracker_collapsed";
 const MIN_DATE = new Date(2025, 0, 1);
+// Свои привычки нумеруются с 1
+const TONIX_ID = 0;
 
 const defaultHabits = [
-  { id: 1, name: "Спорт", color: "#54acfa" },
-  { id: 2, name: "Чтение", color: "#4ade80" },
-  { id: 3, name: "Код", color: "#f472b6" },
+  { id: 1, name: "Спорт" },
+  { id: 2, name: "Чтение" },
+  { id: 3, name: "Код" },
 ];
+const habitColorRoles = new Map([[TONIX_ID, "teal"], [2, "success"], [3, "pink"]]);
+
+function habitColor(habit, resolveRole = (role) => `var(--theme-${role})`) {
+  const color = habit.color;
+  return /^#[\da-f]{6}$/i.test(color) ? color : resolveRole(habitColorRoles.get(habit.id) || "accent");
+}
 
 let habitsDraft = null;
+let habitsBeforeEdit = [];
+let tonixHiddenDraft = false;
 
 function loadData() {
   try {
@@ -17,6 +32,27 @@ function loadData() {
   } catch {
     return { habits: defaultHabits, checked: {} };
   }
+}
+
+// Только для показа: в сохраняемые данные Tonix попадать не должен
+function loadView() {
+  const data = loadData();
+  if (data.tonixHidden) return data;
+
+  const { data: tonix, problem } = getTonixState();
+  const habit = {
+    id: TONIX_ID,
+    name: "Tonix",
+    readonly: true,
+    problem,
+    streak: tonix ? getTonixStreak(tonix.habits) : 0,
+    planned: Boolean(tonix && isTonixPlanned(tonix.habits))
+  };
+  const checked = { ...data.checked };
+  tonix?.days.forEach((day) => {
+    checked[`${TONIX_ID}_${day}`] = true;
+  });
+  return { habits: [habit, ...data.habits], checked };
 }
 
 function saveData(data) {
@@ -47,6 +83,8 @@ function cloneHabits(habits) {
 function initHabitsDraft() {
   const data = loadData();
   habitsDraft = cloneHabits(data.habits);
+  habitsBeforeEdit = data.habits;
+  tonixHiddenDraft = Boolean(data.tonixHidden);
 }
 
 function renderHabitsEditorModal(modal) {
@@ -56,11 +94,19 @@ function renderHabitsEditorModal(modal) {
   const items = habitsDraft || [];
   list.innerHTML = `
     <div class="habits-editor__rows">
+      <div class="habits-editor__row habits-editor__row--tonix">
+        <img src="../img/icons/items/Tonix.png" alt="" width="36" height="36">
+        <div>
+          <strong>Tonix</strong>
+          <p>${tonixHiddenDraft ? "Не показывается в Habits" : "Тренировки с сайта, только просмотр"}</p>
+        </div>
+        <button class="habits__toggle" type="button" data-action="toggle-tonix">${tonixHiddenDraft ? "Добавить" : "Убрать"}</button>
+      </div>
       ${items
         .map(
           (habit) => `
         <div class="habits-editor__row" data-habit-id="${habit.id}">
-          <input type="color" value="${habit.color}" class="habits-editor__color" data-field="color" aria-label="Цвет привычки">
+          <input type="color" value="${habitColor(habit, getThemeColor)}" class="habits-editor__color" data-field="color" aria-label="Цвет привычки">
           <input type="text" value="${habit.name}" class="habits-editor__input" data-field="name" placeholder="Название привычки">
           <button class="habits-editor__delete" data-action="delete-habit" data-habit-id="${habit.id}" aria-label="Удалить привычку">×</button>
         </div>
@@ -108,7 +154,6 @@ function openHabitsEditorModal() {
 
     if (!overviewOpen && !habitDetailsOpen) {
       document.body.style.overflow = "";
-      document.body.classList.remove("modal-open");
     }
     document.removeEventListener("keydown", escHandler);
   };
@@ -151,9 +196,16 @@ function openHabitsEditorModal() {
     }
 
     if (action === "add-habit") {
-      const newId = Math.max(0, ...habitsDraft.map((h) => h.id)) + 1;
-      habitsDraft.push({ id: newId, name: "Новая", color: "#54acfa" });
+      // Номер по порядку совпал бы с привычкой, добавленной на другом устройстве
+      habitsDraft.push({ id: Date.now(), name: "Новая" });
       renderHabitsEditorModal(modal);
+      return;
+    }
+
+    if (action === "toggle-tonix") {
+      tonixHiddenDraft = !tonixHiddenDraft;
+      renderHabitsEditorModal(modal);
+      modal.querySelector('[data-action="toggle-tonix"]').focus();
       return;
     }
 
@@ -166,14 +218,18 @@ function openHabitsEditorModal() {
 
     if (action === "save-habits") {
       const data = loadData();
-      data.habits = habitsDraft
+      const edited = habitsDraft
         .map((habit) => ({
           id: habit.id,
           name: String(habit.name || "").trim() || "Новая",
-          color: habit.color || "#54acfa"
+          color: habit.color || ""
         }))
         .filter((habit) => habit.name);
+      // Пока редактор был открыт, привычки могли прийти с другого устройства
+      data.habits = merge3(habitsBeforeEdit, edited, data.habits, { prefer: "local" });
+      data.tonixHidden = tonixHiddenDraft;
       saveData(data);
+      refreshVisibleTonix();
       renderMainAndOverview();
       closeModal();
     }
@@ -245,15 +301,38 @@ function getCurrentWeekRange() {
 function getVisibleCompactDays(containerWidth) {
   const safeWidth = Number(containerWidth) || 360;
   const horizontalChrome = 58;
-  const cellStep = 24;
+  const cellStep = 20;
   return Math.max(7, Math.min(42, Math.floor((safeWidth - horizontalChrome) / cellStep)));
 }
 
-function hexToRgb(hex) {
-  const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-  return result
-    ? `${parseInt(result[1], 16)}, ${parseInt(result[2], 16)}, ${parseInt(result[3], 16)}`
-    : "255, 255, 255";
+function getStreak(habit, data) {
+  // Рекорд серии Tonix не хранит
+  return habit.readonly ? { current: habit.streak, max: null } : calculateStreak(habit.id, data);
+}
+
+function renderCheck(habit, isChecked, today) {
+  const className = `habits__check ${isChecked ? "habits__check--done" : ""}`;
+  if (!habit.readonly) {
+    return `<button class="${className}" data-habit-id="${habit.id}" data-date="${today}" title="Отметить сегодня">✓</button>`;
+  }
+
+  const label = isChecked ? "Сегодня сделано" : habit.planned ? "Сегодня ещё не сделано" : "Сегодня тренировки по плану нет";
+  return `
+    <a class="habits__link" href="${TONIX_URL}" title="Открыть Tonix" aria-label="Открыть Tonix">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>
+    </a>
+    <span class="${className} habits__check--readonly" role="img" aria-label="${label}" title="${label}. Отмечается в Tonix">${isChecked ? "✓" : ""}</span>
+  `;
+}
+
+function renderProblem({ problem }) {
+  if (!problem) return "";
+  return `
+    <div class="habits__problem">
+      <span>${problem.text || "Нужен доступ к Google Drive"}</span>
+      <button class="habits__toggle" type="button" data-action="connect-tonix">${problem.action}</button>
+    </div>
+  `;
 }
 
 function calculateStreak(habitId, data) {
@@ -318,22 +397,18 @@ function renderExpandedGrid(data, weeks, today) {
     <div class="habits__grid habits__grid--expanded">
       ${data.habits
         .map((habit) => {
-          const streak = calculateStreak(habit.id, data);
+          const streak = getStreak(habit, data);
           return `
-          <div class="habits__block" data-habit-id="${habit.id}">
+          <div class="habits__block" data-habit-id="${habit.id}" style="--habit-color: ${habitColor(habit)}">
             <div class="habits__block-header">
-              <span class="habits__block-name" style="color: ${habit.color}">${habit.name}</span>
+              <span class="habits__block-name">${habit.name}</span>
               <span class="habits__streak ${streak.current > 0 ? "habits__streak--active" : ""}">
                 <span class="habits__streak-icon">🔥</span>
-                <span class="habits__streak-count">${streak.current}</span>/<span class="habits__streak-max">${streak.max}</span>
+                <span class="habits__streak-count">${streak.current}</span>${streak.max === null ? "" : `/<span class="habits__streak-max">${streak.max}</span>`}
               </span>
-              <button class="habits__check ${data.checked[`${habit.id}_${today}`] ? "habits__check--done" : ""}"
-                      data-habit-id="${habit.id}" data-date="${today}"
-                      style="--habit-color: ${habit.color}; --rgb: ${hexToRgb(habit.color)}"
-                      title="Отметить сегодня">
-                ✓
-              </button>
+              ${renderCheck(habit, data.checked[`${habit.id}_${today}`], today)}
             </div>
+            ${renderProblem(habit)}
             <div class="habits__block-grid">
               ${Array(7)
                 .fill(0)
@@ -349,7 +424,6 @@ function renderExpandedGrid(data, weeks, today) {
                         const isFuture = dateStr > today;
                         return `
                         <div class="habits__cell ${isChecked ? "habits__cell--checked" : ""} ${isFuture ? "habits__cell--future" : ""}"
-                             style="--habit-color: ${habit.color}; --rgb: ${hexToRgb(habit.color)}"
                              data-habit-id="${habit.id}"
                              data-date="${dateStr}">
                         </div>
@@ -381,26 +455,21 @@ function renderCompactList(data, today, visibleDaysCount) {
     <div class="habits__list" role="list">
       ${data.habits
         .map((habit) => {
-          const streak = calculateStreak(habit.id, data);
+          const streak = getStreak(habit, data);
           const isTodayChecked = Boolean(data.checked[`${habit.id}_${today}`]);
 
           return `
-            <article class="habits__item" data-habit-id="${habit.id}" role="listitem">
+            <article class="habits__item" data-habit-id="${habit.id}" role="listitem" style="--habit-color: ${habitColor(habit)}">
               <div class="habits__item-head">
-                <button class="habits__item-name" data-action="open-habit" data-habit-id="${habit.id}" style="--habit-color: ${habit.color}">
+                <button class="habits__item-name" data-action="open-habit" data-habit-id="${habit.id}">
                   ${habit.name}
                 </button>
                 <span class="habits__item-streak ${streak.current > 0 ? "habits__item-streak--active" : ""}">
-                  🔥 ${streak.current}/${streak.max}
+                  🔥 ${streak.current}${streak.max === null ? "" : `/${streak.max}`}
                 </span>
-                <button class="habits__check ${isTodayChecked ? "habits__check--done" : ""}"
-                        data-habit-id="${habit.id}"
-                        data-date="${today}"
-                        style="--habit-color: ${habit.color}; --rgb: ${hexToRgb(habit.color)}"
-                        title="Отметить сегодня">
-                  ✓
-                </button>
+                ${renderCheck(habit, isTodayChecked, today)}
               </div>
+              ${renderProblem(habit)}
               <div class="habits__week" role="group" aria-label="Последние дни привычки ${habit.name}">
                 ${recentDates
                   .map((dateStr) => {
@@ -410,7 +479,6 @@ function renderCompactList(data, today, visibleDaysCount) {
                     const isCurrentWeek = dateStr >= currentWeek.start && dateStr <= currentWeek.end;
                     return `
                       <button class="habits__week-cell ${isChecked ? "habits__week-cell--checked" : ""} ${isFuture ? "habits__week-cell--future" : ""} ${isToday ? "habits__week-cell--today" : ""} ${isCurrentWeek ? "habits__week-cell--current-week" : ""}"
-                              style="--habit-color: ${habit.color}; --rgb: ${hexToRgb(habit.color)}"
                               data-habit-id="${habit.id}"
                               data-date="${dateStr}"
                               ${isFuture ? "disabled" : ""}
@@ -436,10 +504,11 @@ function setHabitChecked(habitId, date) {
 }
 
 function getTodayHabitsStatus(data, today) {
-  const total = data.habits.length;
-  const done = data.habits.reduce((acc, habit) => {
-    return acc + (data.checked[`${habit.id}_${today}`] ? 1 : 0);
-  }, 0);
+  const isChecked = (habit) => Boolean(data.checked[`${habit.id}_${today}`]);
+  // День отдыха в Tonix не считается невыполненной привычкой
+  const habits = data.habits.filter((habit) => !habit.readonly || habit.planned || isChecked(habit));
+  const total = habits.length;
+  const done = habits.filter(isChecked).length;
   const isDone = total === 0 || done >= total;
   return { total, done, isDone };
 }
@@ -447,6 +516,22 @@ function getTodayHabitsStatus(data, today) {
 function renderMainAndOverview() {
   render();
   renderOverviewModalContent();
+}
+
+function refreshVisibleTonix() {
+  if (!loadData().tonixHidden) refreshTonix();
+}
+
+function connectTonix(button) {
+  button.disabled = true;
+  refreshTonix({ interactive: true });
+}
+
+function handleTonixUpdate() {
+  const scrollTop = document.querySelector("#habits-tracker .habits__list")?.scrollTop;
+  renderMainAndOverview();
+  restoreMainListScroll(scrollTop);
+  if (currentHabitId === TONIX_ID && document.getElementById("habits-modal")?.style.display === "flex") renderModal();
 }
 
 function restoreMainListScroll(scrollTop) {
@@ -463,7 +548,7 @@ function render() {
   const container = document.getElementById("habits-tracker");
   if (!container) return;
 
-  const data = loadData();
+  const data = loadView();
   const today = getTodayStr();
   const isCollapsed = isHabitsCollapsed();
   const visibleDaysCount = getVisibleCompactDays(container.clientWidth);
@@ -516,7 +601,12 @@ function createOverviewModal() {
   modal.addEventListener("click", (event) => {
     const actionEl = event.target.closest("[data-action]");
     const isCell = event.target.closest(".habits__cell:not(.habits__cell--future)");
-    const isCheck = event.target.closest(".habits__check");
+    const isCheck = event.target.closest("button.habits__check");
+
+    if (actionEl?.dataset.action === "connect-tonix") {
+      connectTonix(actionEl);
+      return;
+    }
 
     if (actionEl?.dataset.action === "close-overview") {
       closeOverviewModal();
@@ -565,7 +655,7 @@ function renderOverviewModalContent() {
   const body = document.getElementById("habits-overview-modal-body");
   if (!body) return;
 
-  const data = loadData();
+  const data = loadView();
   const weeks = getWeeksBack(30);
   const today = getTodayStr();
 
@@ -579,7 +669,6 @@ function openOverviewModal() {
 
   modal.classList.add("habits-overview-modal--open");
   document.body.style.overflow = "hidden";
-  document.body.classList.add("modal-open");
   renderOverviewModalContent();
 }
 
@@ -590,7 +679,6 @@ function closeOverviewModal() {
   modal.classList.remove("habits-overview-modal--open");
   if (document.getElementById("habits-modal")?.style.display === "flex") return;
   document.body.style.overflow = "";
-  document.body.classList.remove("modal-open");
 }
 
 let currentHabitId = null;
@@ -625,7 +713,7 @@ function renderModal() {
     modal = document.getElementById("habits-modal");
   }
 
-  const data = loadData();
+  const data = loadView();
   const habit = data.habits.find((h) => h.id === currentHabitId);
   if (!habit) return;
 
@@ -633,7 +721,7 @@ function renderModal() {
   const body = document.getElementById("habits-modal-body");
 
   title.textContent = habit.name;
-  title.style.color = habit.color;
+  title.style.color = habitColor(habit);
 
   const weeks = getWeeksForTimeline();
   const todayStr = getTodayStr();
@@ -700,7 +788,7 @@ function renderModal() {
     if (i >= 27 && current.getMonth() !== currentModalMonth) break;
   }
 
-  const streak = calculateStreak(habit.id, data);
+  const streak = getStreak(habit, data);
 
   const canGoPrev = currentModalYear > MIN_DATE.getFullYear() || 
                     (currentModalYear === MIN_DATE.getFullYear() && currentModalMonth > MIN_DATE.getMonth());
@@ -737,7 +825,7 @@ function renderModal() {
                                  ${isChecked ? "habits__timeline-cell--checked" : ""} 
                                  ${isToday ? "habits__timeline-cell--today" : ""} 
                                  ${isFuture ? "habits__timeline-cell--future" : ""}"
-                            style="--habit-color: ${habit.color}">
+                            style="--habit-color: ${habitColor(habit)}">
                       </div>
                     `;
                     })
@@ -760,16 +848,18 @@ function renderModal() {
             <span class="habits__streakBadge-current">${streak.current}</span>
             <span class="habits__streakBadge-label">тек</span>
           </div>
+          ${streak.max === null ? "" : `
           <div class="habits__streakBadge">
             <span class="habits__streakBadge-icon">🏆</span>
             <span class="habits__streakBadge-max">${streak.max}</span>
             <span class="habits__streakBadge-label">макс</span>
           </div>
+          `}
         </div>
       </div>
     
       <div class="habits__calendar-wrapper">
-        <div class="habits__calendar">
+        <div class="habits__calendar ${habit.readonly ? "habits__calendar--readonly" : ""}">
           <div class="habits__calendar-header">
             <button class="habits__calendar-nav ${!canGoPrev ? "habits__calendar-nav--disabled" : ""}" 
                     id="habits-calendar-prev" ${!canGoPrev ? "disabled" : ""}>◀</button>
@@ -787,7 +877,7 @@ function renderModal() {
                           ${d.isChecked ? "habits__calendar-day--checked" : ""} 
                           ${d.isToday ? "habits__calendar-day--today" : ""}
                           ${d.isFuture || d.isBeforeMin ? "habits__calendar-day--disabled" : ""}"
-                   style="--habit-color: ${habit.color}"
+                   style="--habit-color: ${habitColor(habit)}"
                    data-date="${d.date}"
                    data-habit-id="${habit.id}">
                 ${d.day}
@@ -796,10 +886,11 @@ function renderModal() {
           </div>
         </div>
       </div>
+      ${habit.readonly ? `<p class="habits__readonly-note">Дни отмечаются только на сайте. <a href="${TONIX_URL}">Открыть Tonix</a></p>` : ""}
     </div>
   `;
 
-  body.querySelectorAll(".habits__calendar-day:not(.habits__calendar-day--disabled)").forEach(day => {
+  body.querySelectorAll(".habits__calendar:not(.habits__calendar--readonly) .habits__calendar-day:not(.habits__calendar-day--disabled)").forEach(day => {
     day.addEventListener("click", () => {
       const date = day.dataset.date;
       const habitId = day.dataset.habitId;
@@ -836,7 +927,6 @@ function renderModal() {
 
   modal.style.display = "flex";
   document.body.style.overflow = "hidden";
-  document.body.classList.add("modal-open");
 
   const timelineScroll = document.getElementById("habits-timeline-scroll");
   
@@ -896,7 +986,6 @@ function createModal() {
     modal.style.display = "none";
     if (!document.getElementById("habits-overview-modal")?.classList.contains("habits-overview-modal--open")) {
       document.body.style.overflow = "";
-      document.body.classList.remove("modal-open");
     }
   });
 
@@ -905,7 +994,6 @@ function createModal() {
       modal.style.display = "none";
       if (!document.getElementById("habits-overview-modal")?.classList.contains("habits-overview-modal--open")) {
         document.body.style.overflow = "";
-        document.body.classList.remove("modal-open");
       }
     }
   });
@@ -922,7 +1010,13 @@ function attachMainEvents() {
     renderModal();
   };
 
-  container.querySelectorAll(".habits__check").forEach((btn) => {
+  container.querySelector(".habits__link")?.addEventListener("click", (e) => e.stopPropagation());
+  container.querySelector('[data-action="connect-tonix"]')?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    connectTonix(e.currentTarget);
+  });
+
+  container.querySelectorAll("button.habits__check").forEach((btn) => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
       const currentList = container.querySelector(".habits__list");
@@ -976,8 +1070,13 @@ export function initHabits() {
         render();
       }, 120);
     });
+    window.addEventListener("space-tab:tonix-updated", handleTonixUpdate);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) refreshVisibleTonix();
+    });
     window.__habitsResizeBound = true;
   }
+  refreshVisibleTonix();
 }
 
 export function toggleHabits(show) {

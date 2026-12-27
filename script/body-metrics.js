@@ -403,21 +403,19 @@ function buildChart(data, key, unit, color) {
       </g>
     `;
   }).join("");
-  const latest = points.at(-1);
-  const latestValue = `<text class="body-metrics-chart__latest" x="${latest.x - 9}" y="${latest.y - 12}" text-anchor="end">${formatValue(latest.value, fractionDigits)} ${unit}</text>`;
 
   return `
     <svg class="body-metrics-chart__svg" viewBox="0 0 ${width} ${height}" role="group" aria-label="График: ${unit}">
       <defs>
         <linearGradient id="metrics-gradient-${key}" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="${color}" stop-opacity="0.3"></stop>
-          <stop offset="100%" stop-color="${color}" stop-opacity="0"></stop>
+          <stop offset="0%" style="stop-color:${color}" stop-opacity="0.3"></stop>
+          <stop offset="100%" style="stop-color:${color}" stop-opacity="0"></stop>
         </linearGradient>
       </defs>
       <g class="body-metrics-chart__grid">${grid}</g>
       <path class="body-metrics-chart__area" d="${area}" fill="url(#metrics-gradient-${key})"></path>
       <path class="body-metrics-chart__line" d="${line}" style="--chart-color:${color}"></path>
-      <g class="body-metrics-chart__dots" style="--chart-color:${color}">${latestValue}${dots}</g>
+      <g class="body-metrics-chart__dots" style="--chart-color:${color}">${dots}</g>
       <g class="body-metrics-chart__dates">${dates}</g>
     </svg>
   `;
@@ -494,9 +492,9 @@ function renderModal() {
     </section>
 
     <div class="body-metrics-charts">
-      ${buildChartCard(data, "weight", "Вес", "кг", "#ffad42")}
-      ${buildChartCard(data, "waist", "Талия", "см", "#54d6c5")}
-      ${buildChartCard(data, "fat", "Процент жира", "%", "#b995ff")}
+      ${buildChartCard(data, "weight", "Вес", "кг", "var(--theme-warning)")}
+      ${buildChartCard(data, "waist", "Талия", "см", "var(--theme-teal)")}
+      ${buildChartCard(data, "fat", "Процент жира", "%", "var(--theme-violet)")}
     </div>
 
     <div class="body-metrics-modal__lower">
@@ -555,7 +553,6 @@ function openModal() {
   state.message = "";
   renderModal();
   modal.classList.add("body-metrics-modal--open");
-  document.body.classList.add("modal-open");
   document.body.style.overflow = "hidden";
   modal.querySelector('[data-action="close-metrics"]')?.focus();
 }
@@ -564,7 +561,6 @@ function closeModal() {
   const modal = document.getElementById("body-metrics-modal");
   if (!modal?.classList.contains("body-metrics-modal--open")) return;
   modal.classList.remove("body-metrics-modal--open");
-  document.body.classList.remove("modal-open");
   document.body.style.overflow = "";
   state.editingDate = "";
   state.pendingDeleteDate = "";
@@ -691,15 +687,6 @@ function handleEscape(event) {
     event.preventDefault();
     first.focus();
   }
-}
-
-export function getBodyMetricsStateForSync() {
-  return loadData();
-}
-
-export function applyBodyMetricsStateFromSync(data) {
-  saveData(data);
-  renderAll();
 }
 
 export function initBodyMetrics() {

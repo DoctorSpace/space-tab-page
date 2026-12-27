@@ -181,14 +181,14 @@ function renderWeather(data, forecastData) {
   if (forecastData && forecastData.list && forecastData.list.length > 0) {
     const hourlyForecast = interpolateForecast(forecastData.list);
     const now = Math.floor(Date.now() / 1000);
-    const next3Hours = hourlyForecast
+    const nextHours = hourlyForecast
       .filter(hour => hour.dt > now)
-      .slice(0, 3);
+      .slice(0, 12);
     
-    if (next3Hours.length > 0) {
+    if (nextHours.length > 0) {
       hourlyHTML = `
         <div class="weather__hourly">
-          ${next3Hours.map(hour => `
+          ${nextHours.map(hour => `
             <div class="weather__hour">
               <span class="weather__hour-time">${formatTime(hour.dt)}</span>
               <img src="${getWeatherIcon(hour.weather[0].icon)}" alt="${hour.weather[0].description}" class="weather__hour-icon">

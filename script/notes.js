@@ -1849,11 +1849,3 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") refreshDueDateIndicators();
 });
 window.addEventListener("pageshow", refreshDueDateIndicators);
-
-window.addEventListener("space-tab:before-notes-restore", (event) => {
-  if (document.getElementById("notes-confirm") && event.detail) {
-    event.detail.confirmation = Promise.resolve(false);
-  } else if (document.getElementById("notes-modal") && hasUnsavedDraft() && event.detail) {
-    event.detail.confirmation = canDiscardDraft();
-  }
-});

@@ -1,13 +1,13 @@
 export const TASK_STATUS_STORAGE_KEY = "space_tab_task_statuses_v1";
 export const DONE_STATUS_ID = "done";
 
-const DONE_STATUS = { id: DONE_STATUS_ID, name: "Готовые", color: "#32d391", icon: "check", description: "Завершённые задачи по спринтам" };
+const DONE_STATUS = { id: DONE_STATUS_ID, name: "Готовые", color: "", icon: "check", description: "Завершённые задачи по спринтам" };
 
 const DEFAULT_STATUSES = [
-  { id: "in-progress", name: "В работе", color: "#3ba7ff", icon: "play", description: "Задачи, которые уже взяты в работу" },
-  { id: "hold", name: "Hold", color: "#ffbd4a", icon: "clock", description: "Задачи, ожидающие решения или материалов" },
-  { id: "testing", name: "Тестирование", color: "#9878ff", icon: "flask", description: "Задачи на проверке и тестировании" },
-  { id: "review", name: "На ревью", color: "#32d391", icon: "eye", description: "Задачи, ожидающие ревью" },
+  { id: "in-progress", name: "В работе", color: "", icon: "play", description: "Задачи, которые уже взяты в работу" },
+  { id: "hold", name: "Hold", color: "", icon: "clock", description: "Задачи, ожидающие решения или материалов" },
+  { id: "testing", name: "Тестирование", color: "", icon: "flask", description: "Задачи на проверке и тестировании" },
+  { id: "review", name: "На ревью", color: "", icon: "eye", description: "Задачи, ожидающие ревью" },
   DONE_STATUS
 ];
 
@@ -58,9 +58,9 @@ function createId(prefix) {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function safeColor(value, fallback = "#3ba7ff") {
+function safeColor(value) {
   const color = String(value || "").trim();
-  return /^#[0-9a-f]{6}$/i.test(color) ? color : fallback;
+  return /^#[0-9a-f]{6}$/i.test(color) ? color : "";
 }
 
 function safeDate(value) {
@@ -194,7 +194,7 @@ export function sanitizeTaskBoard(value) {
         dueDate: safeDate(task?.dueDate),
         attention: task?.attention === true,
         markerIcon: TASK_MARKER_ICONS.has(task?.markerIcon) ? task.markerIcon : "document",
-        markerColor: safeColor(task?.markerColor, "#75bdf0"),
+        markerColor: safeColor(task?.markerColor),
         statusId,
         sprintId: statusId === DONE_STATUS_ID && sprintIds.has(String(task?.sprintId)) ? String(task.sprintId) : "",
         parentId: task?.parentId ? String(task.parentId) : "",
@@ -282,16 +282,6 @@ export function saveTaskBoard(board) {
   return safeBoard;
 }
 
-export function getTaskBoardStateForSync() {
-  return loadTaskBoard();
-}
-
-export function applyTaskBoardStateFromSync(value) {
-  const board = saveTaskBoard(value);
-  window.dispatchEvent(new CustomEvent("space-tab:task-statuses-restored", { detail: { board } }));
-  return board;
-}
-
 export function makeTask(statusId) {
   const now = Date.now();
   return {
@@ -304,7 +294,7 @@ export function makeTask(statusId) {
     dueDate: "",
     attention: false,
     markerIcon: "document",
-    markerColor: "#75bdf0",
+    markerColor: "",
     statusId,
     sprintId: "",
     parentId: "",
@@ -325,7 +315,7 @@ export function makeStatus() {
   return {
     id: createId("status"),
     name: "Новый статус",
-    color: "#66b5ff",
+    color: "",
     icon: "clock",
     description: ""
   };

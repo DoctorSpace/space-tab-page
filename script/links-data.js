@@ -6,7 +6,31 @@ export function cloneData(data) {
   return JSON.parse(JSON.stringify(data));
 }
 
+// У старых ссылок id не было: он выводится из содержимого, чтобы совпасть на всех устройствах
+export function ensureLinkIds(state) {
+  const used = new Set();
+  const assign = (entry, source) => {
+    let id = entry.id || source;
+    while (used.has(id)) id += "~";
+    used.add(id);
+    entry.id = id;
+  };
+
+  Object.entries(state).forEach(([mode, categories]) => {
+    if (!Array.isArray(categories)) return;
+    categories.forEach((category) => {
+      assign(category, `${mode}:${category.title}`);
+      category.items?.forEach((item) => assign(item, `${category.id}:${item.link}`));
+    });
+  });
+  return state;
+}
+
 export function loadLinksState() {
+  return ensureLinkIds(readLinksState());
+}
+
+function readLinksState() {
   const defaults = {
     default: cloneData(CATEGORIES),
     work: cloneData(WORK_CATEGORIES)
@@ -31,7 +55,7 @@ export function loadLinksState() {
 }
 
 export function saveLinksState(state) {
-  localStorage.setItem(LINKS_STORAGE_KEY, JSON.stringify(state));
+  localStorage.setItem(LINKS_STORAGE_KEY, JSON.stringify(ensureLinkIds(state)));
 }
 
 export function getModeKey(mode) {
@@ -63,10 +87,12 @@ export function sanitizeCategories(categories) {
 
   return categories
     .map((category) => ({
+      ...(category.id && { id: category.id }),
       title: (category.title || "").trim() || "Без названия",
       items: Array.isArray(category.items)
         ? category.items
             .map((item) => ({
+              ...(item.id && { id: item.id }),
               name: (item.name || "").trim() || "Новая ссылка",
               link: (item.link || "").trim(),
               img: (item.img || "").trim(),
