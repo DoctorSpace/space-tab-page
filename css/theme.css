@@ -233,8 +233,7 @@ button:not(:disabled):active {
   color: contrast-color(var(--theme-accent));
 }
 
-.theme-settings :focus-visible,
-.header__theme-btn:focus-visible {
+.theme-settings :focus-visible {
   outline: 2px solid var(--theme-accent);
   outline-offset: 2px;
 }

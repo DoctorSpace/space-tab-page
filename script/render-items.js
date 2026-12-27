@@ -992,6 +992,18 @@ function getCurrentCategories() {
   return getCategoriesByMode(linksState, currentMode);
 }
 
+const MENU_ICONS = {
+  login: "M10 17l5-5-5-5M15 12H4M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4",
+  save: "M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.5a3.8 3.8 0 0 1-.5 7.5M12 20v-8M9 15l3-3 3 3",
+  load: "M7 17a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 9.5a3.8 3.8 0 0 1-.5 7.5M12 12v8M9 17l3 3 3-3",
+  logout: "M14 17l5-5-5-5M19 12H8M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4",
+  colors: "M12 3.5s6 6.2 6 10.5a6 6 0 0 1-12 0c0-4.3 6-10.5 6-10.5ZM12 17a3 3 0 0 0 3-3"
+};
+
+function menuItemContent(icon, label) {
+  return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${MENU_ICONS[icon]}"/></svg>${label}`;
+}
+
 function setDriveButtonState(state = {}) {
   const button = headerRef?.querySelector("#google-drive-btn");
   const loadBtn = headerRef?.querySelector("#google-drive-load-btn");
@@ -999,31 +1011,19 @@ function setDriveButtonState(state = {}) {
   if (!button) return;
 
   const { saving = false, connected = driveConnected, error = false } = state;
-  button.classList.toggle("header__google-drive--saving", saving);
-  button.classList.toggle("header__google-drive--connected", connected);
-  button.classList.toggle("header__google-drive--error", error);
+  button.disabled = saving;
+  button.innerHTML = connected
+    ? menuItemContent("save", saving ? "Сохраняем…" : "Сохранить на Диск")
+    : menuItemContent("login", "Войти в Google");
   if (loadBtn) {
     loadBtn.hidden = !connected;
     loadBtn.disabled = saving;
   }
   if (logoutBtn) logoutBtn.hidden = !connected || saving;
 
-  if (saving) {
-    button.textContent = "";
-    button.title = "Сохранение на Google Drive";
-    return;
-  }
-
-  button.textContent = connected ? "Сохранить" : "Войти";
-  if (error) {
-    button.title = "Ошибка Google Drive";
-    updateCalendarButtonState();
-    return;
-  }
-
-  button.title = connected
-    ? "Google Drive подключен. Нажмите для сохранения"
-    : "Войти в Google и сохранить";
+  const status = headerRef.querySelector("#drive-menu-status");
+  status.textContent = error ? "Ошибка" : connected ? "Подключён" : "Не подключён";
+  status.dataset.state = error ? "error" : connected ? "connected" : "";
   updateCalendarButtonState();
 }
 
@@ -1115,47 +1115,31 @@ async function loginGoogle({ interactive = true }) {
   }
 }
 
-function confirmSaveModal() {
+function confirmDriveAction({ title, text, action }) {
   return new Promise((resolve) => {
-    const existing = document.getElementById("confirm-save-modal");
-    if (existing) existing.remove();
-
-    const modal = document.createElement("div");
-    modal.id = "confirm-save-modal";
-    modal.className = "confirm-save-modal";
-    modal.innerHTML = `
-      <div class="confirm-save-modal__overlay"></div>
-      <div class="confirm-save-modal__content" role="dialog" aria-modal="true" aria-label="Подтверждение сохранения">
-        <h3>Сохранить в Google Drive?</h3>
-        <p>Уверены? Файл будет перезаписан и сохранен на диск.</p>
-        <div class="confirm-save-modal__actions">
-          <button class="confirm-save-modal__btn" data-action="no">Нет</button>
-          <button class="confirm-save-modal__btn confirm-save-modal__btn--yes" data-action="yes">Да</button>
+    const dialog = document.createElement("dialog");
+    dialog.className = "confirm-dialog";
+    dialog.setAttribute("aria-labelledby", "confirm-dialog-title");
+    dialog.innerHTML = `
+      <form method="dialog">
+        <h3 id="confirm-dialog-title">${title}</h3>
+        <p>${text}</p>
+        <div class="confirm-dialog__actions">
+          <button class="confirm-dialog__btn">Отмена</button>
+          <button class="confirm-dialog__btn confirm-dialog__btn--primary" value="confirm">${action}</button>
         </div>
-      </div>
+      </form>
     `;
 
-    const close = (value) => {
-      modal.remove();
-      resolve(value);
-    };
-
-    modal.addEventListener("click", (event) => {
-      const actionEl = event.target.closest("[data-action]");
-      if (actionEl?.dataset.action === "yes") close(true);
-      if (actionEl?.dataset.action === "no") close(false);
-      if (event.target.classList.contains("confirm-save-modal__overlay")) close(false);
+    dialog.addEventListener("click", (event) => {
+      if (event.target === dialog) dialog.close();
     });
-
-    document.addEventListener(
-      "keydown",
-      (event) => {
-        if (event.key === "Escape") close(false);
-      },
-      { once: true }
-    );
-
-    document.body.appendChild(modal);
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      resolve(dialog.returnValue === "confirm");
+    });
+    document.body.appendChild(dialog);
+    dialog.showModal();
   });
 }
 
@@ -1409,7 +1393,9 @@ function updateEditControlsState() {
 function updateModeTabsState() {
   if (!linksNavRef) return;
   linksNavRef.querySelectorAll(".links-nav__tab").forEach((tab) => {
-    tab.classList.toggle("links-nav__tab--active", tab.dataset.mode === currentMode);
+    const active = tab.dataset.mode === currentMode;
+    tab.classList.toggle("links-nav__tab--active", active);
+    tab.setAttribute("aria-pressed", String(active));
   });
 }
 
@@ -1417,7 +1403,7 @@ function createLinksNav() {
   const nav = document.createElement("section");
   nav.className = "links-nav";
   nav.innerHTML = `
-    <div class="links-nav__modes" role="tablist" aria-label="Режим ссылок">
+    <div class="links-nav__modes" role="group" aria-label="Режим ссылок">
       <button class="links-nav__tab ${currentMode === "default" ? "links-nav__tab--active" : ""}" data-mode="default" type="button">Обычные</button>
       <button class="links-nav__tab ${currentMode === "work" ? "links-nav__tab--active" : ""}" data-mode="work" type="button">Рабочие</button>
     </div>
@@ -1489,7 +1475,11 @@ function createHeader() {
       </button>
       <button class="header__calendar-toggle" id="calendar-menu-toggle" type="button" title="Google Календарь" aria-label="Google Календарь" hidden>Календарь</button>
       <button class="header__currency-toggle" id="currency-menu-toggle" type="button" title="Конвертер валют" aria-label="Конвертер валют">₽/$</button>
-      <button class="header__blackout-btn" id="blackout-toggle-btn" type="button" title="Чёрный экран на весь монитор" aria-label="Чёрный экран"></button>
+      <button class="header__blackout-btn" id="blackout-toggle-btn" type="button" title="Чёрный экран на весь монитор" aria-label="Чёрный экран">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="12" rx="2" fill="currentColor"/><path d="M8 20h8M12 16v4"/>
+        </svg>
+      </button>
       <button class="header__menu-toggle" id="drive-menu-toggle" type="button" aria-controls="drive-menu" aria-expanded="false" title="Меню" aria-label="Меню">
         <span></span><span></span><span></span>
       </button>
@@ -1536,13 +1526,12 @@ function createHeader() {
       </aside>
       <div class="drive-menu__overlay" id="drive-menu-overlay"></div>
       <aside class="drive-menu" id="drive-menu" aria-label="Меню" inert>
-        <div class="drive-menu__head">Google Drive</div>
-        <div class="drive-menu__actions">
-          <button class="header__google-drive" id="google-drive-btn" title="Войти в Google и сохранить">Войти</button>
-          <button class="header__google-drive-load" id="google-drive-load-btn" title="Загрузить из Google Drive" hidden>Загрузить</button>
-          <button class="header__google-drive-logout" id="google-drive-logout-btn" title="Выйти из Google" hidden>Выйти</button>
-        </div>
-        <button class="header__theme-btn" id="theme-settings-open" type="button" aria-haspopup="dialog">Цвета интерфейса</button>
+        <div class="drive-menu__head">Google Drive<span class="drive-menu__status" id="drive-menu-status">Не подключён</span></div>
+        <button class="drive-menu__item" id="google-drive-btn" type="button">${menuItemContent("login", "Войти в Google")}</button>
+        <button class="drive-menu__item" id="google-drive-load-btn" type="button" hidden>${menuItemContent("load", "Загрузить с Диска")}</button>
+        <button class="drive-menu__item" id="google-drive-logout-btn" type="button" hidden>${menuItemContent("logout", "Выйти из Google")}</button>
+        <hr class="drive-menu__divider">
+        <button class="drive-menu__item" id="theme-settings-open" type="button" aria-haspopup="dialog">${menuItemContent("colors", "Цвета интерфейса")}</button>
       </aside>
     </div>
   `;
@@ -1580,6 +1569,7 @@ function createHeader() {
   document.body.append(calendarOverlay, calendarMenu);
 
   const setDriveMenuOpen = (open) => {
+    if (!open && menu?.contains(document.activeElement)) menuToggle?.focus();
     menu?.classList.toggle("drive-menu--open", open);
     menuOverlay?.classList.toggle("drive-menu__overlay--open", open);
     menuToggle?.classList.toggle("header__menu-toggle--open", open);
@@ -1623,7 +1613,6 @@ function createHeader() {
     setDriveMenuOpen(!menu?.classList.contains("drive-menu--open"));
   });
   header.querySelector("#theme-settings-open")?.addEventListener("click", () => {
-    menuToggle?.focus();
     setDriveMenuOpen(false);
     openThemeSettings();
   });
@@ -1631,7 +1620,7 @@ function createHeader() {
   calendarOverlay?.addEventListener("click", () => setCalendarMenuOpen(false));
 
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
+    if (event.key === "Escape" && !document.querySelector("dialog[open]")) {
       setDriveMenuOpen(false);
       setCalendarMenuOpen(false);
       currencyConverter.closeMenu();
@@ -1704,14 +1693,24 @@ function createHeader() {
         return;
       }
 
-      const confirmed = await confirmSaveModal();
+      const confirmed = await confirmDriveAction({
+        title: "Сохранить на Google Drive?",
+        text: "Прошлая копия на Диске заменится данными из этого браузера.",
+        action: "Сохранить"
+      });
       if (!confirmed) return;
       syncToDrive({ interactive: false, notify: true });
       setDriveMenuOpen(false);
     });
   header
     .querySelector("#google-drive-load-btn")
-    ?.addEventListener("click", () => {
+    ?.addEventListener("click", async () => {
+      const confirmed = await confirmDriveAction({
+        title: "Загрузить с Google Drive?",
+        text: "Данные в этом браузере заменятся копией с Диска. Всё, что вы не сохранили на Диск, пропадёт.",
+        action: "Загрузить"
+      });
+      if (!confirmed) return;
       loadFromDrive({ interactive: !driveConnected });
       setDriveMenuOpen(false);
     });

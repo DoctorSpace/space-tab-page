@@ -1608,18 +1608,12 @@
 
 .finance-chart__period:hover {
   color: var(--theme-text);
-  background: rgb(from var(--theme-violet) r g b / 0.1);
+  background: rgb(from var(--theme-accent) r g b / 0.1);
 }
 
 .finance-chart__period--active {
   color: var(--theme-text);
-  background: rgb(from var(--theme-violet) r g b / 0.22);
-  box-shadow: inset 0 0 0 1px rgb(from var(--theme-violet) r g b / 0.3);
-}
-
-.finance-chart__period:focus-visible {
-  outline: 2px solid rgb(from var(--theme-violet) r g b / 0.72);
-  outline-offset: 1px;
+  background: rgb(from var(--theme-accent) r g b / 0.2);
 }
 
 .finance-chart-account-filters {

@@ -62,19 +62,18 @@
   min-width: 34px;
   height: 28px;
   padding: 0 9px;
-  border: 1px solid rgb(from var(--theme-accent) r g b / 0.26);
+  border: 1px solid rgb(from var(--theme-border) r g b / 0.16);
   border-radius: 8px;
-  background: rgb(from var(--theme-accent) r g b / 0.12);
-  color: rgb(from var(--theme-text) r g b / 0.8);
+  background: rgb(from var(--theme-border) r g b / 0.07);
+  color: var(--theme-text);
   cursor: pointer;
   transition: background 0.2s, border-color 0.2s, color 0.2s;
 }
 
 .habits__toggle:hover,
 .body-metrics__toggle:hover {
-  border-color: rgb(from var(--theme-accent) r g b / 0.42);
-  background: rgb(from var(--theme-accent) r g b / 0.24);
-  color: rgb(from var(--theme-text) r g b / 0.96);
+  border-color: rgb(from var(--theme-accent) r g b / 0.5);
+  background: rgb(from var(--theme-accent) r g b / 0.16);
 }
 
 #habits-tracker.habits-tracker--collapsed,
